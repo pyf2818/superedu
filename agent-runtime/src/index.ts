@@ -8,7 +8,7 @@ import { readProjectMemory } from './memory/files.ts';
 import { createStore } from './memory/store.ts';
 import { createApprovalGate } from './policy/approval.ts';
 import { createSandbox } from './policy/sandbox.ts';
-import { classify } from './policy/levels.ts';
+import { buildCatalog, groupCatalog, toCapability, type Capability } from './tools/catalog.ts';
 import { createToolRegistry } from './tools/registry.ts';
 import { explainTools } from './tools/explain.ts';
 import { createModelRouter, type ModelRouter } from './models/router.ts';
@@ -44,7 +44,7 @@ export interface RuntimeOptions {
   env?: Record<string, string | undefined>;
 }
 
-export interface ToolInfo { name: string; description: string; risk: string; parameters: Record<string, unknown> }
+export interface ToolInfo { name: string; description: string; risk: string; parameters: Record<string, unknown>; group?: string; label?: string; reason?: string; needsApproval?: boolean; producesArtifact?: boolean }
 
 export interface TaskSnapshot {
   id: string;
@@ -70,6 +70,8 @@ export interface Runtime {
   subscribe(taskId: string, listener: (frame: Frame) => void, sinceSeq?: number): () => void;
   log(taskId: string): Frame[];
   tools(): ToolInfo[];
+  catalog(): Capability[];
+  catalogGroups(): Array<{ group: string; label: string; items: Capability[] }>;
   models(): ProviderInfo[];
   modelLabel(): string;
   workspaceRoot: string;
@@ -197,12 +199,22 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
     },
     log: (taskId) => events.log(taskId),
     tools: () =>
-      tools.specs().map((t) => ({
-        name: t.name,
-        description: t.description,
-        risk: classify(t.name, {}).level,
-        parameters: t.parameters as unknown as Record<string, unknown>,
-      })),
+      tools.specs().map((t) => {
+        const capability = toCapability(t);
+        return {
+          name: t.name,
+          description: t.description,
+          risk: capability.risk,
+          parameters: capability.parameters,
+          group: capability.group,
+          label: capability.label,
+          reason: capability.reason,
+          needsApproval: capability.needsApproval,
+          producesArtifact: capability.producesArtifact,
+        };
+      }),
+    catalog: () => buildCatalog(tools.specs()),
+    catalogGroups: () => groupCatalog(buildCatalog(tools.specs())),
     models: () => router.list(),
     modelLabel: () => router.pick('reasoning.long').label,
     workspaceRoot: opts.workspaceRoot,

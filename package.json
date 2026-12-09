@@ -35,7 +35,8 @@
     "scaffold": "node tools/scaffold/01-root.mjs && node tools/scaffold/02-packages.mjs && node tools/scaffold/03-ui-primitives.mjs && node tools/scaffold/04-ui-layout.mjs && node tools/scaffold/05-teacher-web.mjs && node tools/scaffold/06-student-admin.mjs && node tools/scaffold/07-runtime-core.mjs && node tools/scaffold/08-runtime-tools.mjs && node tools/scaffold/09-runtime-page.mjs && node tools/scaffold/10-runtime-models.mjs && node tools/scaffold/11-runtime-loop.mjs && node tools/scaffold/12-kb-core.mjs && node tools/scaffold/13-api-seed.mjs && node tools/scaffold/14-api-routes.mjs && node tools/scaffold/15-ui-agent.mjs && node tools/scaffold/16-teacher-teaching.mjs && node tools/scaffold/17-tutor-explain.mjs && node tools/scaffold/18-tutor-web.mjs && node tools/scaffold/19-runtime-office.mjs && node tools/scaffold/20-ui-office.mjs && node tools/scaffold/21-runtime-competition.mjs && node tools/scaffold/22-api-competition.mjs && node tools/scaffold/23-ui-competition.mjs && node tools/scaffold/24-sdk-plaza.mjs && node tools/scaffold/25-api-plaza.mjs && node tools/scaffold/26-ui-plaza.mjs && node tools/scaffold/27-plaza-settings-views.mjs && node tools/scaffold/29-api-plaza-store.mjs && node tools/scaffold/30-kb-manage.mjs && node tools/scaffold/31-m6-views.mjs && node tools/scaffold/32-runtime-computer.mjs && node tools/scaffold/33-api-cockpit.mjs && node tools/scaffold/34-cockpit-ui.mjs && node tools/scaffold/35-admin-governance.mjs && node tools/scaffold/36-safety-org-api.mjs && node tools/scaffold/37-admin-org-safety.mjs",
     "test:kernel": "node tools/pi-kernel-test.mjs",
     "test:pi": "node tools/pi-loop-test.mjs && node tools/pi-adapter-test.mjs && node tools/pi-kernel-test.mjs",
-    "smoke:kernel": "node tools/smoke-kernel.mjs"
+    "smoke:kernel": "node tools/smoke-kernel.mjs",
+    "test:catalog": "node tools/catalog-test.mjs"
   },
   "dependencies": {
     "vue": "^3.5.13",
