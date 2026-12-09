@@ -22,6 +22,7 @@ import type {
   PiToolCall,
   PiToolResult,
 } from './pi-types.ts';
+import { collect, prepareTurn } from './pi-turn.ts';
 
 const DEFAULT_MAX_TURNS = 40;
 const BLOCKED_DEFAULT = '该工具调用被策略拦截，未执行';
@@ -42,6 +43,24 @@ export async function runPiLoop(
   for (const message of prompts) await pushMessage(message, committed, emit);
 
   await runLoop(current, committed, config, emit, signal);
+  return committed;
+}
+
+/** 从现有会话继续（对应上游 runAgentLoopContinue）：用于重试/插话后接着跑，不再追加新提示 */
+export async function runPiLoopContinue(
+  context: PiContext,
+  config: PiLoopConfig,
+  emit: PiEventSink,
+  signal?: AbortSignal,
+): Promise<PiMessage[]> {
+  const last = context.messages.at(-1);
+  if (!last) throw new Error('无法继续：会话为空');
+  if (last.role === 'assistant') throw new Error('无法继续：最后一条是 assistant');
+
+  const committed: PiMessage[] = [];
+  await emit({ type: 'agent_start' });
+  await emit({ type: 'turn_start' });
+  await runLoop(context, committed, config, emit, signal);
   return committed;
 }
 
@@ -117,34 +136,6 @@ async function pushMessage(message: PiMessage, sink: PiMessage[], emit: PiEventS
   await emit({ type: 'message_start', message });
   await emit({ type: 'message_end', message });
   sink.push(message);
-}
-
-async function collect(source?: () => Promise<PiMessage[]> | PiMessage[]): Promise<PiMessage[]> {
-  if (!source) return [];
-  return (await source()) ?? [];
-}
-
-interface TurnPrep {
-  context: PiContext;
-  prepared: PiMessage[];
-  pending: PiMessage[];
-  started: boolean;
-}
-
-/**
- * 轮间准备（对应上游 prepareNextTurn）：压缩后换上下文或切模型；
- * 准备期间可能又来了插话，只有此前没取到插话时才再取一次，避免一次吞掉两条（上游同样只poll一次）。
- */
-async function prepareTurn(
-  lastTurn: PiNextTurnSnapshot | undefined,
-  config: PiLoopConfig,
-  context: PiContext,
-  pending: PiMessage[],
-): Promise<TurnPrep> {
-  if (!lastTurn) return { context, prepared: [], pending, started: false };
-  const snapshot = await config.prepareNextTurn?.(lastTurn);
-  const nextPending = pending.length === 0 ? await collect(config.getSteeringMessages) : pending;
-  return { context: snapshot?.context ?? context, prepared: snapshot?.messages ?? [], pending: nextPending, started: true };
 }
 
 /** 一次模型调用：流式产出文本与工具调用（文本以 message_update 逐段广播，对应上游流式事件） */
