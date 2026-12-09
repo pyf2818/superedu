@@ -1,0 +1,52 @@
+{
+  "name": "superedu",
+  "private": true,
+  "version": "0.1.0",
+  "description": "教学工作站平台 · AI Teaching Workstation（高职/高校）",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "tokens": "node tools/build-tokens.mjs",
+    "check:size": "node tools/check-file-size.mjs",
+    "check:arch": "node tools/check-arch.mjs",
+    "typecheck:core": "tsc --noEmit -p agent-runtime/tsconfig.json && tsc --noEmit -p services/api/tsconfig.json",
+    "dev:api": "node services/api/src/server.ts",
+    "smoke:api": "node tools/smoke-api.mjs --spawn",
+    "smoke:topics": "node tools/smoke-report-topics.mjs",
+    "eval": "node tools/eval-runner.mjs",
+    "serve": "node deploy/start.mjs",
+    "load": "node tools/load-test.mjs",
+    "package": "node tools/package-deploy.mjs",
+    "verify:package": "node tools/verify-package.mjs",
+    "lint": "eslint .",
+    "typecheck:teacher": "vue-tsc --noEmit -p apps/teacher-web/tsconfig.json",
+    "typecheck:student": "vue-tsc --noEmit -p apps/student-web/tsconfig.json",
+    "typecheck:admin": "vue-tsc --noEmit -p apps/admin-web/tsconfig.json",
+    "typecheck": "npm run typecheck:teacher && npm run typecheck:student && npm run typecheck:admin",
+    "dev:teacher": "vite --config apps/teacher-web/vite.config.ts",
+    "dev:student": "vite --config apps/student-web/vite.config.ts",
+    "dev:admin": "vite --config apps/admin-web/vite.config.ts",
+    "build:teacher": "vite build --config apps/teacher-web/vite.config.ts",
+    "build:student": "vite build --config apps/student-web/vite.config.ts",
+    "build:admin": "vite build --config apps/admin-web/vite.config.ts",
+    "build": "npm run build:teacher && npm run build:student && npm run build:admin",
+    "scaffold": "node tools/scaffold/01-root.mjs && node tools/scaffold/02-packages.mjs && node tools/scaffold/03-ui-primitives.mjs && node tools/scaffold/04-ui-layout.mjs && node tools/scaffold/05-teacher-web.mjs && node tools/scaffold/06-student-admin.mjs && node tools/scaffold/07-runtime-core.mjs && node tools/scaffold/08-runtime-tools.mjs && node tools/scaffold/09-runtime-page.mjs && node tools/scaffold/10-runtime-models.mjs && node tools/scaffold/11-runtime-loop.mjs && node tools/scaffold/12-kb-core.mjs && node tools/scaffold/13-api-seed.mjs && node tools/scaffold/14-api-routes.mjs && node tools/scaffold/15-ui-agent.mjs && node tools/scaffold/16-teacher-teaching.mjs && node tools/scaffold/17-tutor-explain.mjs && node tools/scaffold/18-tutor-web.mjs && node tools/scaffold/19-runtime-office.mjs && node tools/scaffold/20-ui-office.mjs && node tools/scaffold/21-runtime-competition.mjs && node tools/scaffold/22-api-competition.mjs && node tools/scaffold/23-ui-competition.mjs && node tools/scaffold/24-sdk-plaza.mjs && node tools/scaffold/25-api-plaza.mjs && node tools/scaffold/26-ui-plaza.mjs && node tools/scaffold/27-plaza-settings-views.mjs && node tools/scaffold/29-api-plaza-store.mjs && node tools/scaffold/30-kb-manage.mjs && node tools/scaffold/31-m6-views.mjs && node tools/scaffold/32-runtime-computer.mjs && node tools/scaffold/33-api-cockpit.mjs && node tools/scaffold/34-cockpit-ui.mjs && node tools/scaffold/35-admin-governance.mjs && node tools/scaffold/36-safety-org-api.mjs && node tools/scaffold/37-admin-org-safety.mjs"
+  },
+  "dependencies": {
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^22.10.2",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "eslint": "^9.17.0",
+    "eslint-plugin-vue": "^9.32.0",
+    "typescript": "~5.7.2",
+    "typescript-eslint": "^8.19.0",
+    "vite": "^6.0.7",
+    "vue-tsc": "^2.2.0"
+  }
+}

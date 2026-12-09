@@ -1,0 +1,8 @@
+{
+  "name": "@superedu/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/server.ts",
+  "//": "零依赖：仅使用 Node 内置模块 + agent-runtime 内核，直接以 Node 原生类型擦除运行（无需构建步骤）"
+}

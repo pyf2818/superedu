@@ -1,0 +1,8 @@
+{
+  "name": "@superedu/agent-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "//": "由 Node 原生类型擦除直接运行 TypeScript（node >= 22.6 / 24 默认开启 type stripping），无需构建步骤"
+}

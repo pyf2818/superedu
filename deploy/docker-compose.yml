@@ -1,0 +1,34 @@
+# 一键起服务：docker compose --env-file .env up -d --build
+# 说明：单容器形态（接口 + 三端静态站点），工作区（数据、产物、证据）挂到宿主机卷，便于备份与迁移
+services:
+  superedu:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: superedu:0.1.0
+    container_name: superedu
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SUPEREDU_PORT: "8787"
+      SUPEREDU_TEACHER_PORT: "5181"
+      SUPEREDU_STUDENT_PORT: "5182"
+      SUPEREDU_ADMIN_PORT: "5183"
+      SUPEREDU_WORKSPACE: /data
+    ports:
+      - "8787:8787"   # 接口
+      - "5181:5181"   # 教师端
+      - "5182:5182"   # 学生端
+      - "5183:5183"   # 管理端
+    volumes:
+      - superedu-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  superedu-data:

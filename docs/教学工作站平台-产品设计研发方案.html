@@ -1,0 +1,1584 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>教学工作站平台 · 产品设计研发方案</title>
+<script>
+/* 首帧防闪：样式表之前同步写入主题 */
+(function () {
+  try {
+    var s = localStorage.getItem('doc-theme') || 'system';
+    var dark = s === 'dark' || (s === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  } catch (e) {}
+})();
+</script>
+<style>
+/* ── Tier 1 原始令牌 ── */
+:root {
+  --p-green-100:#e3efe6; --p-green-500:#4f8f63; --p-green-700:#2f5c40;
+  --p-green-200:#cfe3d6; --p-green-800:#7fbf98; --p-green-900:#9ad2b0;
+  --p-gray-0:#ffffff; --p-gray-50:#f8f9fa; --p-gray-100:#f1f3f4; --p-gray-200:#e6e8ea;
+  --p-gray-400:#9aa0a6; --p-gray-600:#5f6368; --p-gray-800:#202124; --p-gray-900:#141517;
+  --p-red-500:#d1363b; --p-amber-500:#c47f10; --p-blue-500:#2f6fd0;
+  --p-dark-bg:#121413; --p-dark-surface:#1b1e1c; --p-dark-sidebar:#171a18;
+  --p-dark-border:#2b302d; --p-dark-text:#e8ebe9; --p-dark-text-2:#a8aeaa; --p-dark-text-3:#767d78;
+  --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px; --space-8:32px;
+  --radius-sm:6px; --radius-md:10px; --radius-lg:16px; --radius-full:999px;
+  --text-xs:12px; --text-sm:13px; --text-base:14px; --text-lg:16px; --text-xl:20px; --text-2xl:24px; --text-3xl:32px;
+  --dur:200ms; --ease:cubic-bezier(.2,.8,.2,1);
+}
+/* ── Tier 2 语义令牌：浅色 ── */
+:root, [data-theme="light"] {
+  --color-bg:#f7f8f7; --color-bg-elevated:#ffffff; --color-sidebar:#f2f5f2;
+  --color-sidebar-active:#e3efe6; --color-surface:#ffffff; --color-surface-hover:#f8f9fa;
+  --color-text-primary:#202124; --color-text-secondary:#5f6368; --color-text-tertiary:#9aa0a6;
+  --color-text-inverse:#ffffff; --color-border:#e6e8ea; --color-border-strong:#d5d8db;
+  --color-primary:#3f7853; --color-primary-soft:#e3efe6; --color-code-bg:#f1f3f4;
+  --color-success:#2f9e5f; --color-warning:#c47f10; --color-danger:#d1363b; --color-info:#2f6fd0;
+  --shadow-card:0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.04);
+  --shadow-pop:0 8px 24px rgba(16,24,40,.12);
+  --tint-head:#f2f7f3;
+}
+/* ── Tier 2 语义令牌：深色 ── */
+[data-theme="dark"] {
+  --color-bg:var(--p-dark-bg); --color-bg-elevated:var(--p-dark-surface); --color-sidebar:var(--p-dark-sidebar);
+  --color-sidebar-active:#243029; --color-surface:var(--p-dark-surface); --color-surface-hover:#222623;
+  --color-text-primary:var(--p-dark-text); --color-text-secondary:var(--p-dark-text-2); --color-text-tertiary:var(--p-dark-text-3);
+  --color-text-inverse:#121413; --color-border:var(--p-dark-border); --color-border-strong:#3a403c;
+  --color-primary:var(--p-green-800); --color-primary-soft:#1f2a23; --color-code-bg:#222623;
+  --color-success:#5fc98a; --color-warning:#e0a94a; --color-danger:#f2767a; --color-info:#7aa9ee;
+  --shadow-card:0 1px 2px rgba(0,0,0,.4); --shadow-pop:0 8px 24px rgba(0,0,0,.6);
+  --tint-head:#1f2a23;
+}
+* { box-sizing: border-box; }
+html, body { margin:0; padding:0; }
+body {
+  background: var(--color-bg); color: var(--color-text-primary);
+  font: var(--text-base)/1.75 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+a { color: var(--color-primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+/* 顶栏 */
+.topbar {
+  position: sticky; top:0; z-index:20; height:48px; display:flex; align-items:center; gap:var(--space-3);
+  padding:0 var(--space-5); background: color-mix(in srgb, var(--color-bg-elevated) 88%, transparent);
+  backdrop-filter: blur(8px); border-bottom:1px solid var(--color-border);
+}
+.brand { display:flex; align-items:center; gap:var(--space-2); font-weight:600; font-size:var(--text-sm); }
+.dot { width:20px; height:20px; border-radius:var(--radius-full); background:var(--color-primary); color:var(--color-text-inverse);
+  display:grid; place-items:center; font-size:11px; font-weight:700; }
+.spacer { flex:1; }
+.theme-switch { display:flex; gap:2px; padding:2px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-full); }
+.theme-switch button {
+  border:0; background:transparent; color:var(--color-text-secondary); cursor:pointer;
+  padding:4px 10px; border-radius:var(--radius-full); font-size:var(--text-xs); transition:all var(--dur) var(--ease);
+}
+.theme-switch button[data-active="true"] { background:var(--color-primary-soft); color:var(--color-primary); font-weight:600; }
+.layout { display:grid; grid-template-columns:264px minmax(0,1fr); gap:var(--space-6); max-width:1440px; margin:0 auto; padding:var(--space-6) var(--space-5) 80px; }
+nav.toc {
+  position:sticky; top:64px; align-self:start; max-height:calc(100vh - 96px); overflow:auto;
+  background:var(--color-sidebar); border:1px solid var(--color-border); border-radius:var(--radius-lg); padding:var(--space-4);
+  box-shadow: var(--shadow-card);
+}
+nav.toc .title { font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.08em; color:var(--color-text-tertiary); margin-bottom:var(--space-3); }
+nav.toc a { display:block; padding:6px 10px; border-radius:var(--radius-sm); color:var(--color-text-secondary); font-size:var(--text-sm); line-height:1.4; }
+nav.toc a:hover { background:var(--color-surface-hover); color:var(--color-text-primary); text-decoration:none; }
+nav.toc a.lvl-2 { font-weight:600; color:var(--color-text-primary); margin-top:var(--space-2); }
+nav.toc a.lvl-3 { padding-left:22px; }
+main { min-width:0; }
+main h1 { font-size:var(--text-3xl); line-height:1.3; margin:0 0 var(--space-5); font-weight:700; }
+main h2 { font-size:var(--text-2xl); margin:var(--space-8) 0 var(--space-4); padding-bottom:var(--space-3);
+  border-bottom:1px solid var(--color-border); font-weight:700; }
+main h3 { font-size:var(--text-xl); margin:var(--space-6) 0 var(--space-3); font-weight:600; }
+main h4 { font-size:var(--text-lg); margin:var(--space-5) 0 var(--space-2); font-weight:600; color:var(--color-text-secondary); }
+p { margin: 0 0 var(--space-4); }
+ul, ol { margin:0 0 var(--space-4); padding-left:1.5em; }
+li { margin:0 0 6px; }
+blockquote { margin:0 0 var(--space-4); padding:var(--space-3) var(--space-4); border-left:3px solid var(--color-primary);
+  background:var(--color-primary-soft); border-radius:0 var(--radius-md) var(--radius-md) 0; color:var(--color-text-primary); }
+blockquote p { margin:0; }
+hr { border:0; border-top:1px solid var(--color-border); margin:var(--space-8) 0; }
+code { background:var(--color-code-bg); border:1px solid var(--color-border); border-radius:var(--radius-sm);
+  padding:1px 5px; font-size:.9em; font-family:ui-monospace, Consolas, "Cascadia Code", monospace; }
+pre.code { background:var(--color-code-bg); border:1px solid var(--color-border); border-radius:var(--radius-md);
+  padding:var(--space-4); overflow:auto; position:relative; box-shadow:var(--shadow-card); margin:0 0 var(--space-4); }
+pre.code code { background:none; border:0; padding:0; font-size:var(--text-sm); line-height:1.6; color:var(--color-text-primary); }
+pre.code::after { content:attr(data-lang); position:absolute; top:8px; right:12px; font-size:10px; letter-spacing:.06em;
+  color:var(--color-text-tertiary); text-transform:uppercase; }
+.table-wrap { overflow-x:auto; margin:0 0 var(--space-4); border:1px solid var(--color-border); border-radius:var(--radius-md); box-shadow:var(--shadow-card); }
+table { border-collapse:collapse; width:100%; font-size:var(--text-sm); background:var(--color-surface); }
+th { background:var(--tint-head); text-align:left; font-weight:600; padding:10px 12px; border-bottom:1px solid var(--color-border); }
+td { padding:10px 12px; border-bottom:1px solid var(--color-border); vertical-align:top; }
+tbody tr:last-child td { border-bottom:0; }
+tbody tr:hover { background:var(--color-surface-hover); }
+ul.checklist { list-style:none; padding-left:0; }
+ul.checklist li { padding-left:26px; position:relative; }
+ul.checklist li.todo::before { content:"☐"; position:absolute; left:4px; color:var(--color-text-tertiary); }
+ul.checklist li.done::before { content:"☑"; position:absolute; left:4px; color:var(--color-success); }
+footer { max-width:1440px; margin:0 auto; padding:0 var(--space-5) var(--space-8);
+  color:var(--color-text-tertiary); font-size:var(--text-xs); }
+@media (max-width: 960px) {
+  .layout { grid-template-columns:1fr; }
+  nav.toc { position:static; max-height:none; }
+}
+@media print { .topbar, nav.toc { display:none; } .layout { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="dot">教</span><span>教学工作站平台 · 产品设计研发方案</span></div>
+  <div class="spacer"></div>
+  <div class="theme-switch" id="themeSwitch">
+    <button data-mode="light">浅色</button>
+    <button data-mode="dark">深色</button>
+    <button data-mode="system">跟随系统</button>
+  </div>
+</header>
+<div class="layout">
+  <nav class="toc">
+    <div class="title">目录</div>
+    <a class="lvl-2" href="#h-2-0-阅读指南与术语">0. 阅读指南与术语</a>
+        <a class="lvl-3" href="#h-3-0-1-本文档如何被使用">0.1 本文档如何被使用</a>
+        <a class="lvl-3" href="#h-4-0-2-术语表">0.2 术语表</a>
+        <a class="lvl-2" href="#h-5-1-全面调研与结论">1. 全面调研与结论</a>
+        <a class="lvl-3" href="#h-6-1-1-调研方法与范围">1.1 调研方法与范围</a>
+        <a class="lvl-3" href="#h-7-1-2-Agent-工程调研结论-对本章最重要的部分-">1.2 Agent 工程调研结论（对本章最重要的部分）</a>
+        <a class="lvl-3" href="#h-12-1-3-教育产品调研结论">1.3 教育产品调研结论</a>
+        <a class="lvl-3" href="#h-13-1-4-竞赛信息调研结论">1.4 竞赛信息调研结论</a>
+        <a class="lvl-3" href="#h-14-1-5-工程支撑调研结论">1.5 工程支撑调研结论</a>
+        <a class="lvl-3" href="#h-15-1-6-调研结论汇总-八条需求的可行性判定">1.6 调研结论汇总：八条需求的可行性判定</a>
+        <a class="lvl-2" href="#h-16-2-产品定位与整体设计">2. 产品定位与整体设计</a>
+        <a class="lvl-3" href="#h-17-2-1-一句话定位">2.1 一句话定位</a>
+        <a class="lvl-3" href="#h-18-2-2-目标用户与核心场景">2.2 目标用户与核心场景</a>
+        <a class="lvl-3" href="#h-19-2-3-价值主张与差异化">2.3 价值主张与差异化</a>
+        <a class="lvl-3" href="#h-20-2-4-产品全景-一级信息架构-">2.4 产品全景（一级信息架构）</a>
+        <a class="lvl-3" href="#h-21-2-5-四大-Agent-平台的能力边界-防止功能互相渗透-">2.5 四大 Agent 平台的能力边界（防止功能互相渗透）</a>
+        <a class="lvl-2" href="#h-22-3-系统总体架构">3. 系统总体架构</a>
+        <a class="lvl-3" href="#h-23-3-1-分层架构">3.1 分层架构</a>
+        <a class="lvl-3" href="#h-24-3-2-技术选型">3.2 技术选型</a>
+        <a class="lvl-3" href="#h-25-3-3-多模型接入与路由">3.3 多模型接入与路由</a>
+        <a class="lvl-3" href="#h-26-3-4-非功能需求">3.4 非功能需求</a>
+        <a class="lvl-2" href="#h-27-4-Agent-核心设计-本方案技术核心-">4. Agent 核心设计（本方案技术核心）</a>
+        <a class="lvl-3" href="#h-28-4-1-设计公理">4.1 设计公理</a>
+        <a class="lvl-3" href="#h-29-4-2-Harness-五子系统">4.2 Harness 五子系统</a>
+        <a class="lvl-3" href="#h-35-4-3-Agent-内核实现-可直接落地的接口契约-">4.3 Agent 内核实现（可直接落地的接口契约）</a>
+        <a class="lvl-3" href="#h-40-4-4-沙箱-审批与安全-办公-Agent-的生命线-">4.4 沙箱、审批与安全（办公 Agent 的生命线）</a>
+        <a class="lvl-3" href="#h-49-4-6-上下文工程与知识库引用规范">4.6 上下文工程与知识库引用规范</a>
+        <a class="lvl-3" href="#h-53-4-7-可观测性-评测与成本治理">4.7 可观测性、评测与成本治理</a>
+        <a class="lvl-2" href="#h-57-5-四大-Agent-平台模块设计">5. 四大 Agent 平台模块设计</a>
+        <a class="lvl-3" href="#h-58-5-1-教学-Agent-平台-教师备课-">5.1 教学 Agent 平台（教师备课）</a>
+        <a class="lvl-3" href="#h-63-5-2-办公-Agent-平台-行政-">5.2 办公 Agent 平台（行政）</a>
+        <a class="lvl-3" href="#h-68-5-3-比赛-Agent-平台-竞赛-">5.3 比赛 Agent 平台（竞赛）</a>
+        <a class="lvl-3" href="#h-72-5-4-助学-Agent-平台-学生-">5.4 助学 Agent 平台（学生）</a>
+        <a class="lvl-3" href="#h-75-5-5-用户广场-User-Plaza-">5.5 用户广场（User Plaza）</a>
+        <a class="lvl-2" href="#h-79-6-三端分离与权限体系">6. 三端分离与权限体系</a>
+        <a class="lvl-3" href="#h-80-6-1-端与角色模型">6.1 端与角色模型</a>
+        <a class="lvl-3" href="#h-81-6-2-登录与账号">6.2 登录与账号</a>
+        <a class="lvl-3" href="#h-82-6-3-权限矩阵-核心可见性规则-">6.3 权限矩阵（核心可见性规则）</a>
+        <a class="lvl-3" href="#h-83-6-4-知识库可见性模型-学生端隔离的实现关键-">6.4 知识库可见性模型（学生端隔离的实现关键）</a>
+        <a class="lvl-3" href="#h-84-6-5-数据权限层次">6.5 数据权限层次</a>
+        <a class="lvl-2" href="#h-85-7-前端设计与设计系统">7. 前端设计与设计系统</a>
+        <a class="lvl-3" href="#h-86-7-1-参考图布局解析-把图片抽象为规格-">7.1 参考图布局解析（把图片抽象为规格）</a>
+        <a class="lvl-3" href="#h-87-7-2-Design-Token-三层架构">7.2 Design Token 三层架构</a>
+        <a class="lvl-3" href="#h-91-7-3-主题切换实现">7.3 主题切换实现</a>
+        <a class="lvl-3" href="#h-92-7-4-组件清单-自建-">7.4 组件清单（自建）</a>
+        <a class="lvl-3" href="#h-93-7-5-关键交互约定">7.5 关键交互约定</a>
+        <a class="lvl-2" href="#h-94-8-数据模型与接口设计">8. 数据模型与接口设计</a>
+        <a class="lvl-3" href="#h-95-8-1-核心实体关系-ER-概览-">8.1 核心实体关系（ER 概览）</a>
+        <a class="lvl-3" href="#h-96-8-2-关键表设计要点">8.2 关键表设计要点</a>
+        <a class="lvl-3" href="#h-97-8-3-接口设计">8.3 接口设计</a>
+        <a class="lvl-3" href="#h-100-8-4-任务状态机">8.4 任务状态机</a>
+        <a class="lvl-2" href="#h-101-9-设置模块-平台管理面-">9. 设置模块（平台管理面）</a>
+        <a class="lvl-3" href="#h-102-9-1-个人设置">9.1 个人设置</a>
+        <a class="lvl-3" href="#h-103-9-2-机构设置-管理员-">9.2 机构设置（管理员）</a>
+        <a class="lvl-3" href="#h-104-9-3-设置页交互规格">9.3 设置页交互规格</a>
+        <a class="lvl-2" href="#h-105-10-研发实施计划">10. 研发实施计划</a>
+        <a class="lvl-3" href="#h-106-10-1-建设原则">10.1 建设原则</a>
+        <a class="lvl-3" href="#h-107-10-2-里程碑与验收标准">10.2 里程碑与验收标准</a>
+        <a class="lvl-3" href="#h-108-10-3-团队配置与人月估算">10.3 团队配置与人月估算</a>
+        <a class="lvl-3" href="#h-109-10-4-迭代排期-双周-Sprint-">10.4 迭代排期（双周 Sprint）</a>
+        <a class="lvl-3" href="#h-110-10-5-测试与质量策略">10.5 测试与质量策略</a>
+        <a class="lvl-3" href="#h-111-10-6-风险与对策">10.6 风险与对策</a>
+        <a class="lvl-3" href="#h-112-10-7-成本估算-试点规模-1-校-3000-师生-月活-1500-">10.7 成本估算（试点规模：1 校、3000 师生、月活 1500）</a>
+        <a class="lvl-2" href="#h-113-11-附录">11. 附录</a>
+        <a class="lvl-3" href="#h-114-11-1-目录结构建议-项目脚手架-">11.1 目录结构建议（项目脚手架）</a>
+        <a class="lvl-3" href="#h-115-11-2-Harness-配置示例-示意-">11.2 Harness 配置示例（示意）</a>
+        <a class="lvl-3" href="#h-116-11-3-交付验收清单-高层-">11.3 交付验收清单（高层）</a>
+        <a class="lvl-2" href="#h-117-12-结语与下一步建议">12. 结语与下一步建议</a>
+        <a class="lvl-2" href="#h-118-附录-A-决策记录与落地状态-2026-12-08-更新-">附录 A. 决策记录与落地状态（2026-12-08 更新）</a>
+        <a class="lvl-3" href="#h-119-A-1-与方案唯一不同的一处工程选择">A.1 与方案唯一不同的一处工程选择</a>
+        <a class="lvl-3" href="#h-120-A-2-里程碑与代码位置的对应关系">A.2 里程碑与代码位置的对应关系</a>
+  </nav>
+  <main>
+<h1 id="h-1-教学工作站平台-Teaching-Workstation-产品设计与研发方案">教学工作站平台（Teaching Workstation）产品设计与研发方案</h1>
+<div class="table-wrap"><table>
+<thead><tr><th>项目</th><th>内容</th></tr></thead><tbody>
+<tr><td>文档名称</td><td>教学工作站平台 产品设计与研发方案（总体设计 v1.0）</td></tr>
+<tr><td>版本</td><td>v1.0（总体方案，可直接进入详细设计与研发排期）</td></tr>
+<tr><td>适用对象</td><td>高职院校、普通高校（含职教本科）的教学、行政、竞赛与学习场景</td></tr>
+<tr><td>覆盖范围</td><td>产品定位、调研结论、整体架构、四大 Agent 平台、用户广场、三端权限、前端设计系统、数据与接口、设置模块、研发排期、风险与成本</td></tr>
+<tr><td>工程目录</td><td><code>E:/VStudio_Project/ai/superedu</code>（当前为空仓，本方案即项目启动基线）</td></tr>
+<tr><td>目标形态</td><td>可私有化部署的「AI 教学工作站」：一个入口承载备课、办公、竞赛、助学四类 Agent 平台，教师端与学生端双端分离</td></tr>
+</tbody></table></div>
+<hr />
+<h2 id="h-2-0-阅读指南与术语">0. 阅读指南与术语</h2>
+<h3 id="h-3-0-1-本文档如何被使用">0.1 本文档如何被使用</h3>
+<ul>
+<li><strong>决策层</strong>：读第 1、2、10 章，掌握定位、范围、里程碑、投入与风险。</li>
+<li><strong>产品/设计</strong>：读第 2、6、7 章，掌握信息架构、权限矩阵、设计系统与主题方案。</li>
+<li><strong>Agent 研发</strong>：读第 4 章（核心）、第 9 章，掌握 Harness 架构、工具与权限、验证与评测。</li>
+<li><strong>业务研发</strong>：读第 5、6、8 章，掌握四大平台与广场的模块、数据模型、接口协议。</li>
+<li><strong>运维/安全</strong>：读第 3.4、4.4、9 章，掌握部署形态、沙箱边界、审计与合规。</li>
+</ul>
+<h3 id="h-4-0-2-术语表">0.2 术语表</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>术语</th><th>含义（本方案内的统一定义）</th></tr></thead><tbody>
+<tr><td>Agent（智能体）</td><td>由「大模型 + Harness」构成的可自主完成多步任务的执行体。模型提供智能，Harness 提供连续性、权限与护栏。</td></tr>
+<tr><td>Harness（智能体运行时/挽具）</td><td>包裹模型的那一圈系统代码：主循环、工具分发、上下文管理、权限门、记忆、检查点、可观测性。<strong>产品可靠性主要来自 Harness，而非提示词。</strong></td></tr>
+<tr><td>主循环（Loop）</td><td><code>调用模型 → 解析工具调用 → 执行工具 → 观察结果 → 回填上下文 → 再调用模型</code> 的 while 循环。</td></tr>
+<tr><td>技能（Skill）</td><td>一段以 <code>SKILL.md</code> 描述的过程性知识，带触发描述与渐进式披露，按需加载，解决「怎么做」。</td></tr>
+<tr><td>连接器（MCP）</td><td>通过 JSON-RPC 协议接入的外部系统能力（文档、数据库、教务、搜索引擎等），解决「连到哪」。</td></tr>
+<tr><td>钩子（Hook）</td><td>挂在生命周期事件（PreToolUse / PostToolUse / Stop / PreCompact 等）上的确定性脚本，做策略强制与校验，解决「何时必须」。</td></tr>
+<tr><td>子智能体（Subagent）</td><td>拥有独立上下文窗口、独立提示词与工具白名单的下级 Agent，只向父级汇报结论。</td></tr>
+<tr><td>知识库（KB）</td><td>平台内的结构化资料空间，支持解析、切片、向量化、引用溯源与 ACL 隔离。</td></tr>
+<tr><td>产物（Artifact）</td><td>Agent 生成的交付物：教案、HTML 课件、可视化动画网页、表格、文档、演示稿、试题等。</td></tr>
+<tr><td>公共知识库</td><td>教师设为「公开」的知识库，学生端可见可检索；非公开知识库学生端完全不可见。</td></tr>
+</tbody></table></div>
+<hr />
+<h2 id="h-5-1-全面调研与结论">1. 全面调研与结论</h2>
+<h3 id="h-6-1-1-调研方法与范围">1.1 调研方法与范围</h3>
+<p>调研分四条线并行推进，全部以公开可查的行业实践与官方文档为依据：</p>
+<ol>
+<li><strong>Agent 工程线</strong>：主流 Agent 产品（Claude Code、Codex、OpenCode 等）的 Harness 架构拆解，重点看它们如何解决长任务可靠性问题。</li>
+<li><strong>教育产品线</strong>：高校/高职备课类智能体、教科研智能体、AI 实践教学平台的模块划分与能力边界。</li>
+<li><strong>竞赛信息线</strong>：世界职业院校技能大赛（世校赛）、国赛、各省省赛的组织流程、赛制、信息发布载体与文件形态。</li>
+<li><strong>工程支撑线</strong>：多租户 RAG 权限隔离、Computer-Use/Browser-Use Agent 安全、Design Token 主题系统。</li>
+</ol>
+<h3 id="h-7-1-2-Agent-工程调研结论-对本章最重要的部分-">1.2 Agent 工程调研结论（对本章最重要的部分）</h3>
+<h4 id="h-8-1-2-1-结论一-可靠性来自-Harness-不来自模型">1.2.1 结论一：可靠性来自 Harness，不来自模型</h4>
+<p>行业共识已经非常明确：<strong>「模型是发动机，Harness 是车」</strong>。把 LLM 直接接一个 while 循环就上线，必然遇到四类系统性失败：</p>
+<ul>
+<li><strong>上下文窗口爆炸</strong>：每轮工具输出、日志、文件树全量追加，5 轮内就撑爆窗口，延迟飙升、推理质量下降。</li>
+<li><strong>行动状态幻觉</strong>：命令退出码为 1，模型却因为生成「听起来合理」的总结而宣称测试通过。</li>
+<li><strong>无限 ReAct 循环</strong>：同一处报错反复在两种错误修法之间振荡，没有熔断。</li>
+<li><strong>权限爆炸半径失控</strong>：模型生成的破坏性命令（覆盖文件、外发数据）没有任何人工确认或沙箱边界。</li>
+</ul>
+<p>这四类失败恰好对应我们要做的教学平台里最常见的诉求（生成课件、改表格、批量填表、跑代码演示），因此 <strong>Harness 必须先于业务功能建设</strong>。</p>
+<h4 id="h-9-1-2-2-结论二-Claude-Code-的-Harness-是可直接借鉴的产">1.2.2 结论二：Claude Code 的 Harness 是可直接借鉴的产品化样本</h4>
+<p>Claude Code 是目前公开拆解最透彻的 Harness，其机制几乎可以逐条映射到本平台：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Claude Code 机制</th><th>本平台对应设计</th></tr></thead><tbody>
+<tr><td>分层记忆（组织级 / 用户级 / 项目级 / 本地级 CLAUDE.md + 目录级按需加载 + auto memory）</td><td>平台级规范 → 机构级规范 → 课程/项目级规范 → 教师个人偏好，四级指令就近加载；备课项目自带项目记忆</td></tr>
+<tr><td>五层上下文压缩管线（先无损剪枝 → 结构化提炼 → 最后才有损摘要 + 熔断）</td><td>Agent 上下文服务：工具结果剪枝、消息去重、结构化摘要、检查点、熔断</td></tr>
+<tr><td>追加式会话存储（history.jsonl + /resume + fork）</td><td>会话与任务事件流追加落库，支持恢复、分叉、回放</td></tr>
+<tr><td>四类扩展机制：Skills / MCP / Hooks / Subagents，职责分离</td><td>技能（学科教学法）→ 连接器（教务、题库、搜索）→ 钩子（质量门禁）→ 子智能体（备课专家团）</td></tr>
+<tr><td>权限系统（多种模式 + 分类器，低风险放行、高风险询问/拒绝）</td><td>三档沙箱（只读 / 工作区可写 / 完全访问）+ 审批策略 + 风险分类器</td></tr>
+<tr><td>Hooks 防「提前宣告完成」（PostToolUse 强制校验、Stop 介入）</td><td>产物质量门禁：生成后自动跑结构校验、可渲染校验、字数/字段完整性校验</td></tr>
+<tr><td>子智能体隔离上下文，只回传最终报告</td><td>备课专家团：目标分析师、活动设计师、课件工程师、审校员，各自独立上下文</td></tr>
+</tbody></table></div>
+<h4 id="h-10-1-2-3-结论三-Codex-的-Harness-Compute-分离-与沙箱">1.2.3 结论三：Codex 的「Harness / Compute 分离」与沙箱治理是安全基线</h4>
+<p>Codex 在 OpenAI 内部的部署方式给出了可执行的治理范式，直接决定本平台的权限设计：</p>
+<ul>
+<li><strong>Harness 与 Compute 分离</strong>：模型调用、工具分发、审批、记忆、追踪运行在可信侧；文件 IO、Shell、包安装、端口暴露运行在沙箱侧。<strong>凭据与编排状态永不进入沙箱。</strong></li>
+<li><strong>沙箱 + 审批双层</strong>：沙箱定义技术执行边界（可写位置、是否可联网、哪些路径受保护），审批策略决定何时必须人工确认；可「单次批准」或「本会话批准该类操作」。</li>
+<li><strong>自动审核子智能体（auto-review）</strong>：把待执行动作与近期上下文交给一个专职审批子智能体，低风险自动放行，高风险升级人工，减少打断。</li>
+<li><strong>网络白名单</strong>：不允许任意出网，按域名白名单/黑名单管理，陌生域名需审批。</li>
+<li><strong>规则引擎</strong>：普通无害命令免审批，特定危险命令模式直接拦截或强制审批（前缀匹配规则）。</li>
+<li><strong>子智能体编排上限</strong>：并发线程数、嵌套深度（通常保持深度 1）、单任务超时；子智能体继承父会话沙箱策略。</li>
+</ul>
+<p><strong>这五条几乎可以原样落到本平台的「Agent 策略中心」，是本方案第 4.4 节的直接来源。</strong></p>
+<h4 id="h-11-1-2-4-结论四-跨平台一致的最小内核">1.2.4 结论四：跨平台一致的最小内核</h4>
+<p>多份公开课程与拆解给出同一套 12 步递进模型，可视为 Agent 内核的标准分层：</p>
+<pre class="code"><code>
+Layer 1 工具与执行  → 主循环 + 工具分发表（新增工具不改循环）
+Layer 2 规划        → TodoWrite 式计划、子任务拆分、知识检索
+Layer 3 记忆        → 会话压缩、跨会话记忆、检查点
+Layer 4 并发        → 后台/并行执行、异步任务
+Layer 5 协同        → 子智能体、Agent 团队、多智能体编排
+</code></pre>
+<p>本平台按此分层建设 Agent 内核，<strong>每一层都必须先有、再谈业务功能</strong>。</p>
+<h3 id="h-12-1-3-教育产品调研结论">1.3 教育产品调研结论</h3>
+<p>同类产品与研究的共性结论：</p>
+<ul>
+<li><strong>教师最大痛点</strong>：备课耗时（普遍 1–3 小时/课时）、资源检索低效、学情分析碎片化、教案与课件重复劳动、生成内容与教学理论脱节。</li>
+<li><strong>教师核心诉求排序</strong>：提供基本框架由教师主导填充（约六成教师如此期望）＞ 一键成稿；因此<strong>必须提供「纲领式生成 + 教师审阅修改」而非全自动</strong>。</li>
+<li><strong>市场已有能力基线</strong>（备课类）：资料驱动的深度对话、多类成果统一归档与多版本、教案/PPT/图片/在线演示/活动单/练习题/说课稿等十余类产物、Word/PPT 导出。</li>
+<li><strong>教学平台能力基线</strong>（院校侧）：教学设计引擎、任务编排引擎、AI 学伴、实验环境、作品与评价、数据与认证；学伴强调「以引导为核心」，不代替学生完成。</li>
+<li><strong>教科研智能体基线</strong>：检索—写作—教学三位一体，多智能体编排 + 长短期记忆 + 反思机制，结果可溯源、可审计、可人工干预。</li>
+<li><strong>关键工程启示</strong>：RAG 回答必须<strong>带可点回原文的引用</strong>（页码/章节级），否则教育场景不可用；学生侧资料必须<strong>按用户/课程严格隔离</strong>。</li>
+</ul>
+<h3 id="h-13-1-4-竞赛信息调研结论">1.4 竞赛信息调研结论</h3>
+<ul>
+<li>赛事层级：<strong>世界职业院校技能大赛（世校赛）</strong> → 省级复赛（省赛）→ 市/校级初赛，另有行业赛、企业杯赛、校赛；国赛执行规划为 2023—2027 年。</li>
+<li>赛制特征：普遍采用「<strong>赛道 + 赛项</strong>」双层结构，设中职组/高职组/普本组、学生赛/教师赛；省赛常设「推荐队 + 抽测队」。</li>
+<li>关键节点信息形态：实施方案通知、赛道（项）清单、参赛名额分配表、赛项规程、报名通知、赛程安排（含时间/地点/场次）、成绩公示、获奖文件——<strong>大量为 PDF/Excel 附件</strong>。</li>
+<li>时间分布规律：省赛多集中在 1–4 月与 11–12 月发布规程与报名，3–6 月集中办赛；世校赛为年内最高层级。</li>
+<li><strong>产品化启示</strong>：竞赛平台的核心不是「赛，而是「<strong>一个权威、可追溯、带时间线、可下载文件</strong>」的信息中枢，且必须能标注信息源与更新时间；同时需要「关注赛道 → 关键节点提醒」的订阅能力。</li>
+</ul>
+<h3 id="h-14-1-5-工程支撑调研结论">1.5 工程支撑调研结论</h3>
+<p><strong>（1）多租户 RAG 的权限铁律</strong></p>
+<ul>
+<li>权限必须在<strong>检索阶段前置生效</strong>，绝不能靠提示词「请不要回答无权内容」——模型不在访问控制链路上，提示词可被注入绕过。</li>
+<li>三段式隔离，每段留可审计产物：<strong>摄入层</strong>固化 ACL 到每个 chunk（入库清单）→ <strong>检索层</strong>按请求主体过滤 + 取回后应用层二次断言（检索日志）→ <strong>生成层</strong>答案挂 chunk 引用（引用可追溯率）。</li>
+<li>默认<strong>前置过滤（pre-filtering）</strong>，避免「先取 top100 再筛」导致召回断崖与「过滤后为空」分支歧义。</li>
+<li>ACL 数据结构预留扩展位：从 RBAC 起步，为 ABAC（部门 + 职级 + 项目 + 密级）预留字段，避免后期重建索引。</li>
+</ul>
+<p><strong>（2）Browser-Use / Computer-Use Agent 的风险与围栏</strong></p>
+<ul>
+<li>风险三件套：<strong>不可信输入无处不在</strong>（每个页面/文档都是注入载体）+ <strong>环境继承权限</strong>（继承用户已登录会话）+ <strong>多条外发通道</strong>（填表、提交、上传、删除）。</li>
+<li>控制措施（本平台直接采纳）：专用浏览器 profile/容器隔离，绝不用用户日常 profile；站点白名单；敏感动作（提交/上传/下载/支付/账号变更/删除）强制人工确认；最小数据原则；优先使用<strong>结构化通道（DOM/可访问性树/Playwright）而非纯像素级操作</strong>，截图仅用于验证；探索结果沉淀为可复用脚本/模板。</li>
+</ul>
+<p><strong>（3）Design Token 主题系统</strong></p>
+<ul>
+<li>三层令牌：原始令牌（Primitive）→ 语义令牌（Semantic）→ 组件令牌（Component）。<strong>组件只允许引用语义/组件令牌，禁止直接引用原始色值</strong>，否则主题切换失效。</li>
+<li>运行时切换用 <strong>CSS 变量 + <code>data-theme</code> 属性</strong>（切换成本约 16ms 级，仅重绘），而非 JS 状态驱动全组件重渲染（实测可劣化到 300ms+ 并出现白闪）。</li>
+<li>三态主题：跟随系统 / 浅色 / 深色；首帧防闪需在内联脚本中提前写入属性；深浅两套都需通过 WCAG AA 对比度校核。</li>
+</ul>
+<h3 id="h-15-1-6-调研结论汇总-八条需求的可行性判定">1.6 调研结论汇总：八条需求的可行性判定</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>用户需求</th><th>可行性</th><th>关键设计决策</th></tr></thead><tbody>
+<tr><td>1 面向高职/高校教学</td><td>可行</td><td>以「专业—课程—课时」为主数据骨架，贯穿岗课赛证</td></tr>
+<tr><td>2 教学 Agent（备课 + 知识库 + 大模型 + Harness + 教案/网页课件/动画）</td><td>可行，工作量最大</td><td>以「备课项目」为聚合根；产物以可运行的 HTML 单文件网页为主形态</td></tr>
+<tr><td>3 办公 Agent（文档 + 浏览器自动化 + 电脑控制）</td><td>可行，安全风险最高</td><td>必须沙箱化 + 动作分级审批 + 全程留痕，先做「审核后执行」</td></tr>
+<tr><td>4 比赛 Agent（信息源 + 时间线 + 赛程线 + 文件预览下载）</td><td>可行</td><td>采集管道 + 人工校核 + 来源与时效标注 + 订阅提醒</td></tr>
+<tr><td>5 助学 Agent（对话、资料分析、可视化动画）</td><td>可行</td><td>引导式教学策略 + 引用溯源 + 学术诚信护栏</td></tr>
+<tr><td>6 教师端/学生端分离</td><td>可行</td><td>双端入口 + 单一账号体系 + 知识库 ACL 前置过滤</td></tr>
+<tr><td>7 用户广场（点赞/评论/收藏/关注）</td><td>可行</td><td>内容模型 + 互动关系表 + 审核机制 + 作品沙箱预览</td></tr>
+<tr><td>8 仿参考图布局 + 深浅主题 + 完整设置</td><td>可行</td><td>Design Token 三层 + <code>data-theme</code> 切换 + 设置模块统一配置面</td><td>---</td></tr>
+</tbody></table></div>
+<h2 id="h-16-2-产品定位与整体设计">2. 产品定位与整体设计</h2>
+<h3 id="h-17-2-1-一句话定位">2.1 一句话定位</h3>
+<blockquote><strong>一个面向高职与高校的「AI 教学工作站」：以统一的 Agent 运行时为底座，向教师提供备课与办公生产力，向学生提供引导式学习，向竞赛参与者提供权威信息中枢，把四类智能体收进同一个工作台。</strong></blockquote>
+<p>三个关键词：</p>
+<ul>
+<li><strong>工作站（Workstation）</strong>：不是「问答机器人」，而是像 IDE 一样的工作空间——任务、资料、对话、产物、版本都在同一个项目里。</li>
+<li><strong>Agent 级（Agent-grade）</strong>：能力对标 Claude Code / Codex 这一代产品——长任务不跑偏、多步可恢复、操作有边界、结果可验证、过程可追溯。</li>
+<li><strong>双端（Teacher / Student）</strong>：教师端是「生产端」，学生端是「消费与学习端」，权限从知识库的公开状态派生。</li>
+</ul>
+<h3 id="h-18-2-2-目标用户与核心场景">2.2 目标用户与核心场景</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>角色</th><th>核心场景</th><th>主要使用的平台</th></tr></thead><tbody>
+<tr><td>专任教师</td><td>备一次课（教案 + 课件 + 活动单 + 练习 + 说课稿）、做一节可视化演示、整理课程知识库</td><td>教学 Agent、办公 Agent</td></tr>
+<tr><td>教研室/专业带头人</td><td>课程标准化、跨课程复用、教研共评</td><td>教学 Agent（共享与评审）、广场</td></tr>
+<tr><td>行政人员（教务/院办/学工/实训中心）</td><td>表格汇总、通知起草、材料排版归档、系统填报、批量文件处理</td><td>办公 Agent</td></tr>
+<tr><td>竞赛指导教师与学生选手</td><td>查赛项与文件、盯时间线、备赛训练、组队报名材料</td><td>比赛 Agent、教学 Agent</td></tr>
+<tr><td>在校学生</td><td>课后追问、上传课件求讲解、看可视化动画、刷题、看比赛信息、逛广场</td><td>助学 Agent、比赛 Agent、广场</td></tr>
+<tr><td>校/院管理员</td><td>账号与组织、模型与配额、审核内容、审计与合规</td><td>设置模块（管理域）</td></tr>
+<tr><td>访客（未登录）</td><td>浏览公开的赛事信息与广场精选内容</td><td>比赛 Agent（只读）、广场（只读）</td></tr>
+</tbody></table></div>
+<h3 id="h-19-2-3-价值主张与差异化">2.3 价值主张与差异化</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>维度</th><th>常见做法</th><th>本平台做法</th></tr></thead><tbody>
+<tr><td>生成方式</td><td>一次性出稿，改不了</td><td><strong>项目化备课</strong>：资料 + 对话 + 多版本产物，可持续迭代</td></tr>
+<tr><td>产物形态</td><td>静态 PPT/Word</td><td><strong>可运行的 HTML 课件与动画网页</strong>（可交互、可导出、可发布到广场）</td></tr>
+<tr><td>可靠性</td><td>长任务中途跑偏、宣称完成</td><td><strong>Harness 治理</strong>：计划、上下文压缩、质量门禁、检查点恢复</td></tr>
+<tr><td>权限</td><td>靠提示词约束</td><td><strong>沙箱 + 审批 + 检索期 ACL 前置过滤 + 全链路审计</strong></td></tr>
+<tr><td>信息</td><td>赛事信息散落在各校官网</td><td><strong>统一采集 + 来源标注 + 时间线/赛程线 + 文件预览下载 + 订阅提醒</strong></td></tr>
+<tr><td>端</td><td>一套界面全角色可见</td><td><strong>教师端 / 学生端物理分离入口 + 数据派生可见性</strong></td></tr>
+</tbody></table></div>
+<h3 id="h-20-2-4-产品全景-一级信息架构-">2.4 产品全景（一级信息架构）</h3>
+<p>参考图给出的骨架是「左侧纵向导航 + 顶部工具条 + 中央工作区 + 底部输入条 + 底部用户区」。本平台在此基础上扩展为<strong>双端各自的一套一级导航</strong>。</p>
+<p><strong>教师端（Teacher Workspace）</strong></p>
+<pre class="code"><code>
+教学工作站（教师端）
+├── 首页 / 新建任务（对话入口，含模式切换：备课 · 办公 · 竞赛 · 通用）
+├── 教学 Agent 平台
+│   ├── 备课工作台（项目列表 / 新建备课 / 进行中 / 已完成）
+│   ├── 我的知识库（课程库 / 教材库 / 素材库 / 公共库申请发布）
+│   ├── 产物中心（教案 · 课件 · 动画演示 · 试题 · 说课稿 · 教学计划）
+│   └── 教研协作（共享 / 评审 / 版本对比）
+├── 办公 Agent 平台
+│   ├── 办公任务台（文档任务 / 表格任务 / 批量处理）
+│   ├── 浏览器自动化（任务脚本 / 站点白名单 / 填报回执）
+│   ├── 电脑控制（桌面操作任务 / 录屏留痕）
+│   └── 模板与场景库（通知、汇总、归档、纪要、填报）
+├── 比赛 Agent 平台
+│   ├── 赛事总览（时间线 / 日历 / 即将截止）
+│   ├── 赛项与赛道（赛道树 / 赛项规程 / 组别）
+│   ├── 文件中心（预览 / 下载 / 版本与来源）
+│   └── 我的关注与提醒
+├── 用户广场（推荐 / 关注 / 话题 / 我的）
+├── 任务与空间（后台任务、定时任务、工作空间）
+└── 设置（个人 / 模型与算力 / Agent 策略 / 知识库与共享 / 外观主题 / 通知 / 安全）
+</code></pre>
+<p><strong>学生端（Student Workspace）</strong></p>
+<pre class="code"><code>
+教学工作站（学生端）
+├── 首页 / 提问（仅助学 + 通用问答）
+├── 助学 Agent 平台
+│   ├── 我的课堂（加入的课程 / 教师公开知识库）
+│   ├── 学习对话（基于课程资料，带引用）
+│   ├── 我的资料（上传课件/笔记/试卷，个人知识库）
+│   ├── 可视化讲解（动画网页 / 思维导图 / 交互演示）
+│   ├── 练习与错题本
+│   └── 学习报告（周报 / 知识点掌握度）
+├── 比赛 Agent 平台（浏览 / 关注 / 提醒，只读）
+├── 用户广场（浏览 / 发布 / 互动）
+└── 设置（个人 / 外观 / 通知 / 隐私）
+</code></pre>
+<blockquote><strong>设计要点</strong>：两侧共用同一套组件与设计令牌，仅在<strong>导航项集合、可见菜单、数据范围</strong>上不同，不复制第二套前端。</blockquote>
+<h3 id="h-21-2-5-四大-Agent-平台的能力边界-防止功能互相渗透-">2.5 四大 Agent 平台的能力边界（防止功能互相渗透）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>平台</th><th>主要用户</th><th>必须有的能力</th><th>明确不做的事</th></tr></thead><tbody>
+<tr><td>教学 Agent</td><td>教师</td><td>知识库管理、教案/课件/动画生成、引用、版本、教研共享</td><td>不做学生成绩管理（对接教务）、不做在线考试监考</td></tr>
+<tr><td>办公 Agent</td><td>行政</td><td>文档表格处理、浏览器自动化、电脑控制、批量任务、留痕</td><td>不接管需人工实名签章的操作、不做无人值守的资金类操作</td></tr>
+<tr><td>比赛 Agent</td><td>教师+学生</td><td>多源信息聚合、时间线、赛程、文件预览下载、订阅提醒</td><td>不代替官方报名系统、不发布未核实的成绩</td></tr>
+<tr><td>助学 Agent</td><td>学生</td><td>课程知识对话、资料解析、可视化讲解、练习、学习报告</td><td>不代写作业/论文、不触碰未公开的教师知识库</td></tr>
+</tbody></table></div>
+<hr />
+<h2 id="h-22-3-系统总体架构">3. 系统总体架构</h2>
+<h3 id="h-23-3-1-分层架构">3.1 分层架构</h3>
+<pre class="code"><code>
+┌──────────────────────────────────────────────────────────────────────────┐
+│ 接入层  Web(教师端/学生端/管理端) · 桌面客户端(可选) · 移动 H5(响应式)      │
+├──────────────────────────────────────────────────────────────────────────┤
+│ 应用层  BFF/网关：鉴权 · 租户与角色 · 限流 · SSE 推送 · 文件签名 URL        │
+│        业务服务：教学 · 办公 · 竞赛 · 助学 · 广场 · 设置 · 通知             │
+├──────────────────────────────────────────────────────────────────────────┤
+│ 智能体运行时层（Harness）                                                  │
+│  主循环 · 计划器 · 上下文管理 · 分层记忆 · 技能加载 · 工具分发 · 子智能体    │
+│  权限门 · 审批服务 · 钩子引擎 · 质量门禁 · 检查点 · 会话存储 · 可观测性      │
+├──────────────────────────────────────────────────────────────────────────┤
+│ 能力层  LLM 路由(多模型) · Embedding/Rerank · OCR/ASR · 文档解析与生成       │
+│        代码与网页执行沙箱 · 浏览器自动化集群 · 桌面控制代理 · 采集器         │
+├──────────────────────────────────────────────────────────────────────────┤
+│ 数据层  PostgreSQL(业务+向量 pgvector) · Redis(会话/队列) · MinIO(对象)      │
+│         OpenSearch(全文/检索) · ClickHouse(轨迹与埋点, 可选)                │
+├──────────────────────────────────────────────────────────────────────────┤
+│ 基础设施  容器编排 · 模型网关 · 密钥管理 · 审计日志 · 监控告警 · 备份        │
+└──────────────────────────────────────────────────────────────────────────┘
+</code></pre>
+<p><strong>关键架构原则</strong></p>
+<ol>
+<li><strong>Harness 与 Compute 分离</strong>：编排、凭据、审批在可信侧；文件/Shell/浏览器/桌面操作在沙箱侧；沙箱只能看到显式声明的文件与环境变量。</li>
+<li><strong>业务服务不直连模型</strong>：所有推理走「模型路由」，统一做配额、降级、审计、成本计量。</li>
+<li><strong>一切长任务皆「任务对象」</strong>：有 ID、状态机、事件流、产物、可恢复、可取消、可审计。</li>
+<li><strong>产物是一等公民</strong>：每个产物独立存储、版本化、可预览、可导出、可分享（带权限）。</li>
+<li><strong>权限在数据层强制</strong>：知识库 ACL 进入检索过滤条件，不依赖任何提示词。</li>
+</ol>
+<h3 id="h-24-3-2-技术选型">3.2 技术选型</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>层</th><th>选型</th><th>理由与替代方案</th></tr></thead><tbody>
+<tr><td>前端框架</td><td><strong>Vue 3 + TypeScript + Vite</strong>（推荐）/ React 18+ 亦可</td><td>团队若偏 React 生态可直接替换，设计系统与接口协议不受影响；本方案前端结构以框架无关方式描述</td></tr>
+<tr><td>状态与数据</td><td>Pinia（或 Zustand）+ TanStack Query 风格请求层</td><td>服务端状态与 UI 状态分离</td></tr>
+<tr><td>UI 组件</td><td>自建组件 + 基于 Design Token；可选用 Element Plus / shadcn 作为底座并全部改为令牌驱动</td><td>参考图为轻量圆角、浅灰绿主色风格，需深度定制</td></tr>
+<tr><td>编辑器</td><td>CodeMirror 6（Markdown/HTML 产物编辑）、TipTap（富文本评论/说明）</td><td></td></tr>
+<tr><td>流式通信</td><td><strong>SSE</strong>（服务端事件流），WebSocket 仅用于协作与桌面控制回传</td><td>SSE 简单、易穿透代理、天然一方向流</td></tr>
+<tr><td>后端</td><td><strong>Java 21 + Spring Boot 3</strong>（与院校既有技术栈亲和、易私有化）或 <strong>Python FastAPI + Node BFF</strong></td><td>Agent 运行时建议用 Python/Node（生态成熟）；业务服务可用 Java</td></tr>
+<tr><td>Agent 运行时</td><td>自研轻量 Harness（推荐）+ LangGraph/Agents SDK 作为参考实现</td><td>自研可控、可审计；避免重框架抽象吞掉 prompt 与状态</td></tr>
+<tr><td>向量库</td><td><strong>pgvector</strong>（首选，与业务库同源、事务一致）→ 规模化后 Milvus/Qdrant</td><td>前置过滤支持好；千万级向量时物理分片</td></tr>
+<tr><td>全文检索</td><td>PostgreSQL GIN 或 OpenSearch</td><td>赛事与文档全文检索</td></tr>
+<tr><td>对象存储</td><td>MinIO（私有化）/ OSS-S3</td><td>产物、文档、录屏</td></tr>
+<tr><td>队列</td><td>Redis Streams / RabbitMQ</td><td>文档解析、采集、批处理</td></tr>
+<tr><td>沙箱</td><td>容器（gVisor/Firecracker 可选）+ 网络代理白名单</td><td>代码执行、网页渲染校验、桌面代理隔离</td></tr>
+<tr><td>浏览器自动化</td><td><strong>Playwright</strong>（结构化 DOM/可访问性树优先，截图用于验证）</td><td>比纯像素级更稳定可审计</td></tr>
+<tr><td>桌面控制</td><td>独立受控代理进程（截图 + 键鼠注入）+ 全程录屏</td><td>必须与本机用户会话隔离策略并存</td></tr>
+<tr><td>部署</td><td>Docker Compose（试点）→ Kubernetes（规模化）；支持纯私有化（数据不出校）</td><td>院校合规要求</td></tr>
+<tr><td>可观测</td><td>OpenTelemetry + Prometheus/Grafana + Loki</td><td>Agent 轨迹单独存储与回放</td></tr>
+</tbody></table></div>
+<h3 id="h-25-3-3-多模型接入与路由">3.3 多模型接入与路由</h3>
+<p><strong>模型能力位（Capability Slot）</strong> 抽象，业务只声明「需要什么能力」，不绑定具体厂商：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>能力位</th><th>典型用途</th><th>路由策略</th></tr></thead><tbody>
+<tr><td><code>reasoning.long</code></td><td>教案设计、单元规划、评审推理</td><td>强推理模型；温度低；长上下文</td></tr>
+<tr><td><code>code.generation</code></td><td>HTML 课件/动画/脚本生成、数据可视化</td><td>代码强模型；高 token 上限</td></tr>
+<tr><td><code>doc.office</code></td><td>Word/Excel/PPT 生成与改写</td><td>文档专精模型或代码模型 + 模板引擎</td></tr>
+<tr><td><code>vision.parse</code></td><td>图片/公式/手写/课件截图解析</td><td>多模态模型 + OCR</td></tr>
+<tr><td><code>fast.chat</code></td><td>广场评论助手、简单问答、标题生成</td><td>小模型，低成本高并发</td></tr>
+<tr><td><code>embedding</code> / <code>rerank</code></td><td>知识库检索</td><td>中文向量模型 + 重排模型（本地部署优先）</td></tr>
+<tr><td><code>speech</code></td><td>课堂录音转写、微课配音</td><td>ASR/TTS</td></tr>
+</tbody></table></div>
+<p><strong>路由与治理</strong></p>
+<ul>
+<li>按「能力位 + 机构策略 + 成本阈值 + 可用性」四元组选择具体模型；支持<strong>兜底链</strong>（主模型失败降级备用模型）。</li>
+<li>支持<strong>私有模型</strong>（校内 GPU）与<strong>公有 API</strong> 混跑；敏感数据（学生资料、未公开课程库）默认走私有模型。</li>
+<li>统一记录：请求 ID、模型、token 进出、耗时、成本、是否命中缓存；按机构/用户/平台计量配额。</li>
+<li><strong>提示词与模型版本化</strong>：Prompt 有版本号，评测集绑定版本，便于回归。</li>
+</ul>
+<h3 id="h-26-3-4-非功能需求">3.4 非功能需求</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>类别</th><th>指标（目标值）</th></tr></thead><tbody>
+<tr><td>首屏性能</td><td>教师端首页 LCP &lt; 1.8s；主题首帧无白闪</td></tr>
+<tr><td>交互响应</td><td>会话首 token &lt; 2.5s（P90，<code>fast.chat</code>）；工具调用进度 300ms 内可见</td></tr>
+<tr><td>长任务</td><td>单任务最长 60 分钟，支持断点恢复；后台任务可关页面继续</td></tr>
+<tr><td>并发</td><td>试点 500 并发会话 / 单校 3000 教师；横向扩展无状态 BFF</td></tr>
+<tr><td>可用性</td><td>核心链路 99.5%；模型不可用时降级为「检索 + 模板」模式而非报错</td></tr>
+<tr><td>数据安全</td><td>传输 TLS1.3、静态加密；密钥走 KMS；越权率目标 <strong>0</strong></td></tr>
+<tr><td>合规</td><td>等保 2.0 三级准备；个人信息最小化；审计日志留存 ≥ 180 天；内容审核留痕</td></tr>
+<tr><td>可迁移</td><td>全量数据导出（业务表 + 文档 + 向量可重建），不锁定</td><td>---</td></tr>
+</tbody></table></div>
+<h2 id="h-27-4-Agent-核心设计-本方案技术核心-">4. Agent 核心设计（本方案技术核心）</h2>
+<h3 id="h-28-4-1-设计公理">4.1 设计公理</h3>
+<blockquote><strong>Agent = LLM + Harness。模型提供智能，Harness 提供连续性、权威与护栏。</strong></blockquote>
+<p>本平台所有 Agent（教学、办公、比赛、助学）<strong>共用一套 Harness 内核</strong>，差异只体现在：技能集、工具白名单、提示词分层、审批策略、产物模板。这是控制研发成本与保证一致体验的关键决策。</p>
+<h3 id="h-29-4-2-Harness-五子系统">4.2 Harness 五子系统</h3>
+<p>参照业内标准五子系统框架，逐条落到本平台：</p>
+<h4 id="h-30-4-2-1-指令子系统-分层记忆-">4.2.1 指令子系统（分层记忆）</h4>
+<p>四级作用域，按「越具体越晚进入上下文」的顺序加载：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>层级</th><th>位置</th><th>内容示例</th><th>加载方式</th></tr></thead><tbody>
+<tr><td>平台级</td><td><code>platform/AGENTS.md</code>、<code>platform/policies/*</code></td><td>平台通用规范、输出语言、安全底线、引用格式</td><td>每次会话常驻（精简）</td></tr>
+<tr><td>机构级</td><td><code>org/{orgId}/AGENTS.md</code></td><td>学校规范：教案模板要求、公文格式、课程标准口径</td><td>按登录机构常驻</td></tr>
+<tr><td>课程/项目级</td><td><code>course/{courseId}/AGENTS.md</code>、备课项目 <code>project.memory.md</code></td><td>课程大纲、学情、重难点、教师偏好、已定稿产物摘要</td><td>进入该项目/课程时加载</td></tr>
+<tr><td>个人级</td><td><code>user/{userId}/preferences.md</code>、<code>user/{userId}/auto-memory/*</code></td><td>个人写作风格、常用模板、被纠正过的偏好</td><td>用户级常驻；auto memory 按需注入（每会话上限 200 行 / 25KB）</td></tr>
+</tbody></table></div>
+<p><strong>自动记忆（Auto Memory）</strong>：当教师明确纠正 Agent（「不要用表格写教学目标」「案例要贴近本地产业」），系统把该偏好写入 <code>auto-memory</code>，下次自动生效，并在设置页可见、可删除。<strong>这是「越用越懂我」的落地机制。</strong></p>
+<p><strong>反模式警告</strong>：不允许把所有规则塞进一个巨型平台级提示词——这正是「单一巨型指令文件必失败」的已知结论。</p>
+<h4 id="h-31-4-2-2-上下文子系统-五层压缩管线-">4.2.2 上下文子系统（五层压缩管线）</h4>
+<p>工具输出量在备课与办公场景极大（教材解析、表格、网页内容）。采用<strong>多级漏斗</strong>，尽量无损，最后才动有损：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>层</th><th>动作</th><th>是否损失信息</th><th>触发条件</th></tr></thead><tbody>
+<tr><td>L1 剪枝</td><td>移除冗余工具结果（重复文件树、重复读取）、压缩超长 stdout</td><td>无损</td><td>每轮结束</td></tr>
+<tr><td>L2 结构化提炼</td><td>把工具结果转成结构化摘要（表格摘要、解析结果要点）</td><td>近无损</td><td>单工具结果 &gt; 阈值</td></tr>
+<tr><td>L3 片段重排</td><td>按相关性重排并截断最不相关片段，保留引用 ID</td><td>近无损</td><td>token 占用 &gt; 60%</td></tr>
+<tr><td>L4 对话压缩</td><td>对历史消息做 LLM 摘要，替换为「摘要 + 可检索指针」</td><td>有损</td><td>token 占用 &gt; 80%</td></tr>
+<tr><td>L5 熔断</td><td>禁止连续多次压缩导致摘要失真；触发检查点 + 转人工/新会话</td><td>—</td><td>连续压缩 ≥ 2 次</td></tr>
+</tbody></table></div>
+<p><strong>配套机制</strong></p>
+<ul>
+<li><strong>原始记录永不丢</strong>：全量事件以追加方式写入 <code>session_events</code>（追加式存储），压缩只影响「送进模型的那份上下文」，<code>/resume</code> 可重放。</li>
+<li><strong>检查点（Checkpoint）</strong>：每完成一个子任务/每次写产物后打点，支持「从第 3 步恢复」。</li>
+<li><strong>分叉（Fork）</strong>：教师可以从某个中间点开新分支试另一套教学设计，不污染主线（对标 <code>/fork</code>）。</li>
+</ul>
+<h4 id="h-32-4-2-3-工具子系统-四类扩展机制-职责严格分离-">4.2.3 工具子系统（四类扩展机制，职责严格分离）</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>机制</th><th>解决什么</th><th>本平台实例</th><th>边界（不许混用）</th></tr></thead><tbody>
+<tr><td><strong>技能 Skill</strong></td><td>「怎么做」</td><td>学科教学法技能（如「BOPPPS 教案设计」「实训任务书编写」「HTML 课件生成规范」「公文写作规范」「赛项规程解读」）</td><td>技能只描述流程与模板，不接外部系统</td></tr>
+<tr><td><strong>连接器 MCP</strong></td><td>「连到哪」</td><td>教务系统、校本资源库、题库、搜索引擎、日历、共享文档</td><td>连接器不写业务判断逻辑</td></tr>
+<tr><td><strong>钩子 Hook</strong></td><td>「何时必须」</td><td>PreToolUse 危险命令拦截、PostToolUse 产物校验、Stop 完成门禁、PreCompact 压缩前检查点</td><td>钩子只做确定性策略与校验，不做创造性决策</td></tr>
+<tr><td><strong>子智能体 Subagent</strong></td><td>「谁来做」</td><td>备课专家团、审批子智能体、审校子智能体、采集子智能体</td><td>子智能体只回传结论，不回传过程噪音</td></tr>
+</tbody></table></div>
+<h4 id="h-33-4-2-4-反馈与验证子系统">4.2.4 反馈与验证子系统</h4>
+<p><strong>（1）确定性约束 + 概率性判断分工</strong></p>
+<ul>
+<li><strong>提示词用于判断</strong>（该用什么教学法、文案风格好不好）。</li>
+<li><strong>钩子用于策略</strong>（这个命令能不能跑、这个产物字段齐不齐）——<strong>每次必然生效，不靠模型自觉</strong>。</li>
+</ul>
+<p><strong>（2）防「提前宣告完成」</strong></p>
+<p>行业观察明确指出：Agent 会自信地夸赞自己的工作。因此：</p>
+<ul>
+<li><code>PostToolUse</code> 钩子在产物生成后强制执行校验：结构完整性（教案必备字段）、可渲染性（HTML 无语法错误、页面能起）、引用有效性（引用的资料 ID 真实存在）、敏感内容检查。</li>
+<li><code>Stop</code> 钩子在 Agent 宣告完成时介入：若校验未通过，强制回到修复循环，而不是把未通过的结果展示为「已完成」。</li>
+</ul>
+<p><strong>（3）工作与检查分离</strong></p>
+<ul>
+<li>生成角色与审校角色使用<strong>不同子智能体、不同提示词</strong>；审校子智能体只拿到产物与评分标准，不看生成过程。</li>
+</ul>
+<p><strong>（4）结果以真实环境为准</strong></p>
+<ul>
+<li>代码/网页类产物在<strong>沙箱中实际运行</strong>（起静态服务、无头浏览器渲染、截图）后才算完成。</li>
+<li>办公类任务以<strong>文件真实被写入、回执真实返回</strong>为准，不接受模型自述。</li>
+</ul>
+<h4 id="h-34-4-2-5-权限与安全子系统">4.2.5 权限与安全子系统</h4>
+<p>见 4.4。</p>
+<h3 id="h-35-4-3-Agent-内核实现-可直接落地的接口契约-">4.3 Agent 内核实现（可直接落地的接口契约）</h3>
+<h4 id="h-36-4-3-1-主循环">4.3.1 主循环</h4>
+<pre class="code"><code>
+输入：任务 Task（含目标、约束、可用工具集、审批策略）
+循环：
+  1. 组装上下文（系统提示 = 分层指令 + 技能目录 + 工具 schema + 任务状态）
+  2. 调用模型（streaming）
+  3. 若返回文本 → 推送给前端（SSE token 事件）
+  4. 若返回工具调用 → 权限门校验 → 执行 → 结果按 L1 剪枝后回填
+  5. 更新计划状态（todo 完成/新增）
+  6. 检查停止条件：目标达成 / 校验通过 / 预算耗尽 / 需人工介入
+  7. 若命中 Stop → 跑完成门禁钩子；不通过则回到循环
+输出：TaskResult（产物清单 + 摘要 + 引用 + 轨迹 + 成本）
+</code></pre>
+<p><strong>停止条件（必须全部显式）</strong>：任务完成校验通过、用户取消、token/时长预算耗尽、需要人工审批、连续 3 轮无进展（循环熔断）、工具连续失败超阈值。</p>
+<h4 id="h-37-4-3-2-工具集-按平台裁剪白名单-">4.3.2 工具集（按平台裁剪白名单）</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>工具组</th><th>工具</th><th>说明</th><th>教学</th><th>办公</th><th>比赛</th><th>助学</th></tr></thead><tbody>
+<tr><td>文件</td><td><code>fs.read</code> / <code>fs.write</code> / <code>fs.list</code> / <code>fs.glob</code> / <code>fs.grep</code></td><td>工作区文件读写与检索</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+<tr><td>变更</td><td><code>edit.apply_patch</code></td><td>精确补丁编辑（优先于整体覆写）</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+<tr><td>命令</td><td><code>shell.exec</code></td><td>沙箱内执行命令（超时、白名单）</td><td>✔</td><td>✔</td><td>—</td><td>✔</td></tr>
+<tr><td>知识</td><td><code>kb.search</code> / <code>kb.read</code> / <code>kb.list</code></td><td>检索知识库（<strong>带 ACL 前置过滤</strong>）</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+<tr><td>检索</td><td><code>web.search</code> / <code>web.fetch</code></td><td>联网检索与抓取（域名策略）</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+<tr><td>文档</td><td><code>doc.parse</code> / <code>doc.render</code></td><td>解析 PDF/Word/Excel/PPT；生成 Word/Excel/PPT/PDF</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+<tr><td>网页</td><td><code>page.build</code> / <code>page.preview</code> / <code>page.screenshot</code></td><td>生成 HTML 产物、沙箱预览、截图验证</td><td>✔</td><td>✔</td><td>—</td><td>✔</td></tr>
+<tr><td>图表动画</td><td><code>viz.chart</code> / <code>viz.animate</code> / <code>viz.diagram</code></td><td>ECharts 图、分步动画、流程图/结构图</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+<tr><td>浏览器</td><td><code>browser.*</code>（结构化：navigate/click/fill/read/upload/download，截图仅验证）</td><td>浏览器自动化（办公专用）</td><td>—</td><td>✔</td><td>✔(只读)</td><td>—</td></tr>
+<tr><td>桌面</td><td><code>desktop.*</code>（screenshot / mouse / keyboard / app focus）</td><td>电脑控制（高风险）</td><td>—</td><td>✔</td><td>—</td><td>—</td></tr>
+<tr><td>集合</td><td><code>task.spawn</code> / <code>task.spawn_parallel</code></td><td>子智能体/并发任务</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+<tr><td>计划</td><td><code>plan.write</code> / <code>plan.update</code></td><td>计划与进度（前端可视化）</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+<tr><td>记忆</td><td><code>memory.write</code> / <code>memory.read</code></td><td>偏好与项目记忆</td><td>✔</td><td>✔</td><td>—</td><td>✔</td></tr>
+<tr><td>人类</td><td><code>human.ask</code> / <code>human.approve</code> / <code>human.upload</code></td><td>询问、审批、请求上传</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+</tbody></table></div>
+<blockquote><strong>工具设计原则</strong>：<strong>新增工具不修改主循环</strong>——只注册到分发表并声明 schema。这是可扩展性的关键（对标「Adding a tool means adding one handler」）。</blockquote>
+<h4 id="h-38-4-3-3-技能目录-示例清单-">4.3.3 技能目录（示例清单）</h4>
+<pre class="code"><code>
+skills/
+├── pedagogy/
+│   ├── boppps-lesson-plan/     # BOPPPS 六段式教案
+│   ├── outcome-mapping/        # 能力目标→教学活动→评价的一致性映射
+│   ├── vocational-taskbook/     # 高职实训任务书（含工单、评分表）
+│   ├── course-politics-embed/   # 课程思政自然融入
+│   └── differentiated-design/   # 分层教学与差异化任务
+├── material/
+│   ├── html-courseware/         # 单文件 HTML 课件规范（主题、翻页、交互）
+│   ├── animation-demo/          # 原理动画/过程演示网页规范
+│   ├── chart-visualization/     # 数据可视化图表规范
+│   └── exam-item-bank/          # 试题与试卷组卷规范
+├── office/
+│   ├── gov-document/            # 公文/通知写作与格式
+│   ├── excel-pipeline/          # 表格汇总、清洗、透视、批量生成
+│   ├── form-filling/            # 浏览器表单填报（含回执校验）
+│   └── archive-batch/           # 文件批量命名、归档、转换
+├── competition/
+│   ├── regulation-parse/        # 赛项规程结构化解读
+│   └── training-plan/           # 备赛训练计划
+└── student/
+    ├── socratic-tutor/          # 苏格拉底式引导讲解
+    ├── step-animation/          # 把知识点转成分步动画
+    └── practice-coach/          # 错题归因与变式练习
+</code></pre>
+<p><strong>渐进式披露</strong>：常驻上下文的只有技能一行描述（<code>name + when_to_use</code>），正文按需加载。这与「避免 Agent 淹死在自己的说明书里」的结论一致。</p>
+<h4 id="h-39-4-3-4-子智能体编排-备课专家团为例-">4.3.4 子智能体编排（备课专家团为例）</h4>
+<pre class="code"><code>
+编排者 Orchestrator（深度 0）
+├── 目标分析师      → 读大纲/教材/学情 → 输出「能力目标 + 重难点」（只读工具）
+├── 活动设计师      → 基于目标设计教学活动链 → 输出活动清单与时间分配
+├── 课件工程师      → 生成 HTML 课件/动画（写工作区、可跑构建）
+├── 出题员          → 生成分层练习与答案（只读知识库 + 写产物）
+└── 审校员          → 独立上下文，按评分表核查一致性与合规（不写文件）
+</code></pre>
+<p><strong>编排约束（对标 Codex 子智能体治理）</strong></p>
+<ul>
+<li>并发线程数上限默认 6；<strong>嵌套深度默认 1</strong>（不递归委派，成本可控）。</li>
+<li>子智能体<strong>继承父会话的沙箱与审批策略</strong>，但可<strong>收紧不能放宽</strong>（审校员强制只读）。</li>
+<li>子智能体只回传「结论 + 产物路径 + 引用」，过程消息留在自己的侧链，不污染主编排上下文。</li>
+<li>显式触发：由编排者在计划中显式声明需要哪几个子智能体，<strong>不做隐式自动拆分</strong>（可预测、可解释）。</li>
+<li>每个子智能体有超时与失败重试；全部返回后主编排者才汇总。</li>
+</ul>
+<h3 id="h-40-4-4-沙箱-审批与安全-办公-Agent-的生命线-">4.4 沙箱、审批与安全（办公 Agent 的生命线）</h3>
+<h4 id="h-41-4-4-1-三档执行模式">4.4.1 三档执行模式</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>模式</th><th>文件读取</th><th>文件写入</th><th>网络</th><th>适用场景</th></tr></thead><tbody>
+<tr><td><code>read-only</code></td><td>允许（不含敏感路径）</td><td>禁止</td><td>仅白名单</td><td>分析、评审、检索类任务；审校子智能体</td></tr>
+<tr><td><code>workspace-write</code></td><td>允许</td><td><strong>仅工作区内</strong></td><td>仅白名单</td><td>默认模式：生成教案、课件、文档</td></tr>
+<tr><td><code>full-access</code></td><td>允许</td><td>全盘（受保护路径除外）</td><td>需审批</td><td>仅在用户显式开启且逐次确认时用于电脑控制/系统填报</td></tr>
+</tbody></table></div>
+<p><strong>受保护路径</strong>（任何模式均禁止读写）：系统目录、凭据与密钥文件、其他用户的私有知识库目录、审计日志目录。</p>
+<h4 id="h-42-4-4-2-动作分级与审批策略">4.4.2 动作分级与审批策略</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>风险级</th><th>动作示例</th><th>默认策略</th></tr></thead><tbody>
+<tr><td>L0 只读</td><td>检索、读文件、截图、检索收藏夹</td><td>免审批，记日志</td></tr>
+<tr><td>L1 低风险写</td><td>工作区内写文件、生成产物</td><td>免审批（沙箱内），记日志</td></tr>
+<tr><td>L2 中风险</td><td>沙箱外读取、访问新域名、安装依赖、启动本地服务</td><td>首次询问，同类可「本会话批准」；可由自动审核子智能体放行</td></tr>
+<tr><td>L3 高风险</td><td>表单提交、文件上传/下载、外发消息、账号变更、删除、支付、批量覆盖</td><td><strong>必须人工确认</strong>（逐次），带动作预览与影响说明</td></tr>
+<tr><td>L4 禁止</td><td>绕过审批的命令、访问凭据、向未授权域名外发数据、破坏性系统命令</td><td>直接拦截 + 告警 + 审计</td></tr>
+</tbody></table></div>
+<p><strong>审批交互要求</strong>：审批弹窗必须展示「将要做什么 + 目标 + 影响范围 + 依据的上下文」，并提供<strong>批准 / 本会话批准同类 / 拒绝 / 改为只读</strong>四选项。<strong>审批必须做成工具级确认或钩子，不能写成提示词请求。</strong></p>
+<h4 id="h-43-4-4-3-自动审核子智能体-auto-review-">4.4.3 自动审核子智能体（auto-review）</h4>
+<ul>
+<li>承接 L2 级审批：拿「计划动作 + 近期上下文 + 机构策略」判断放行或升级。</li>
+<li><strong>不允许</strong>放行 L3 及以上；高风险永远走人。</li>
+<li>所有自动放行记录审计，可事后追责。</li>
+</ul>
+<h4 id="h-44-4-4-4-浏览器自动化安全-办公-Agent-专项-">4.4.4 浏览器自动化安全（办公 Agent 专项）</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>风险</th><th>控制</th></tr></thead><tbody>
+<tr><td>继承用户已登录会话</td><td>使用<strong>专用隔离浏览器 profile</strong>，绝不复用师生日常 profile；需要登录的目标系统使用专用账号并最小权限</td></tr>
+<tr><td>页面内容提示词注入</td><td>页面内容一律视为<strong>数据不是指令</strong>；对抓取文本做「疑似指令」检测并标记；高风险动作仍需人工确认</td></tr>
+<tr><td>误提交/误删除</td><td>L3 动作逐次确认 + 提交前后状态对比（回执校验：目标系统返回的编号/记录 ID 必须被捕获并展示）</td></tr>
+<tr><td>无处追溯</td><td>全流程留痕：访问 URL、页面快照、输入内容、提交回执、耗时；支持录屏与回放</td></tr>
+<tr><td>无限扩散</td><td>站点白名单 + 页面数/时长预算 + 单任务最大操作次数熔断</td></tr>
+</tbody></table></div>
+<h4 id="h-45-4-4-5-电脑控制安全-最高风险能力-">4.4.5 电脑控制安全（最高风险能力）</h4>
+<ul>
+<li>运行在<strong>隔离容器/受控代理</strong>中，与本机用户桌面不共享凭据。</li>
+<li>强制<strong>录屏 + 每步截图留痕</strong>，任务结束后生成「操作报告」（做了什么、改了哪些文件）。</li>
+<li>默认「<strong>先演示后执行</strong>」：Agent 先产出操作脚本/步骤清单，教师/行政确认后才实操。</li>
+<li>禁止：资金类操作、账号与权限变更、涉及个人敏感信息的批量导出。</li>
+<li>可作为「驾驶舱模式」：人工可见、可随时按 ESC 中止。### 4.5 任务规划、执行与结果验证</li>
+</ul>
+<h4 id="h-46-4-5-1-计划先行-Plan-Mode-">4.5.1 计划先行（Plan Mode）</h4>
+<ul>
+<li>任务开始进入 <strong>Plan 模式</strong>：Agent 只读探索（读大纲、翻知识库、看模板），产出「可验证的计划」——每个步骤带<strong>可验收的完成标准</strong>，例如「产出 5 个教学活动，每个含时长、组织形式、评价点」。</li>
+<li>教师确认计划后才进入执行模式（<strong>Human-in-the-loop 卡点</strong>），也可一键「自动执行」（对应参考图底部的「自动执行」按钮）。</li>
+<li>计划在前端以 <strong>Todo 面板</strong>呈现：待办 / 进行中 / 已完成 / 阻塞，随任务实时更新。</li>
+</ul>
+<h4 id="h-47-4-5-2-验证闭环-三层-">4.5.2 验证闭环（三层）</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>层</th><th>验证什么</th><th>手段</th></tr></thead><tbody>
+<tr><td>结构层</td><td>产物字段完整性、格式合规（教案必备项、公文要件、表格列完整）</td><td>确定性 Schema 校验（钩子）</td></tr>
+<tr><td>功能层</td><td>HTML 课件能打开、翻页可用、动画能播；Excel 公式/透视正确；文档能解析</td><td>沙箱内真实运行 + 无头浏览器渲染 + 截图</td></tr>
+<tr><td>内容层</td><td>教学目标—活动—评价一致性、引用是否真实、是否有事实错误、是否含不当内容</td><td>审校子智能体 + 引用存在性校验 + 敏感内容检查</td></tr>
+</tbody></table></div>
+<p><strong>质量门禁（Quality Gate）</strong> 未通过 → 状态为「需修正」，附具体问题清单，可一键「按问题重生成」。</p>
+<h4 id="h-48-4-5-3-失败恢复">4.5.3 失败恢复</h4>
+<ul>
+<li>工具失败：读取结构化错误（退出码、stderr），<strong>不接受模型自述</strong>；重试策略区分「可重试（网络/超时）」与「不可重试（参数错/权限不足）」。</li>
+<li>循环熔断：连续 3 轮无进展 或 同一错误重复 3 次 → 停下、生成诊断报告、请求人工介入。</li>
+<li>断点恢复：从最近检查点恢复，产物不重复生成（幂等：产物按内容哈希去重）。</li>
+</ul>
+<h3 id="h-49-4-6-上下文工程与知识库引用规范">4.6 上下文工程与知识库引用规范</h3>
+<h4 id="h-50-4-6-1-知识库链路">4.6.1 知识库链路</h4>
+<pre class="code"><code>
+上传 → 病毒/格式校验 → 解析(PDF/Word/PPT/Excel/图片OCR/音视频转写)
+    → 语义切片（父子块：子块检索、父块生成）
+    → 元数据与 ACL 固化（tenant/org/course/visibility/owner/密级/版本）
+    → 向量化 + 全文索引（版本就绪后才可被召回）
+    → 检索(前置过滤 + 混合召回 Dense+Sparse + RRF 融合 + Rerank)
+    → 上下文组装(仅含被授权 chunk) → 生成(强制引用) → 引用可追溯率统计
+</code></pre>
+<p><strong>关键工程细节</strong></p>
+<ul>
+<li><strong>父子分块</strong>：检索精度靠小块、生成上下文靠父块——教育场景对「引哪一段教材」精度要求高，此项对症。</li>
+<li><strong>前置过滤</strong>：过滤条件来自<strong>请求主体</strong>（登录态、机构、角色、课程归属），<strong>绝不来自用户输入参数</strong>。</li>
+<li><strong>双层过滤</strong>：向量库 metadata 过滤 + 取回后应用层二次断言，两道都过才进上下文。</li>
+<li><strong>版本就绪约束</strong>：旧版本、失败版本、部分索引不得进入召回集合。</li>
+<li><strong>双保险防越权</strong>：工具层 <code>kb.search</code> 的 <code>userId/courseId</code> 由运行时<strong>强制覆盖</strong>为当前登录用户，模型传什么都不算数。</li>
+</ul>
+<h4 id="h-51-4-6-2-引用规范-教育场景硬要求-">4.6.2 引用规范（教育场景硬要求）</h4>
+<ul>
+<li>每条论断必须挂 <strong>chunk 引用</strong>：<code>[来源: 《XXX教材》 第3章 P42-43｜课件-第7页]</code>。</li>
+<li>前端引用可<strong>点击展开原文</strong>（页码级定位：PDF 打开对应页）。</li>
+<li>若召回的片段判定无权或过期 → <strong>丢弃并写审计</strong>，绝不「送给模型参考一下」。</li>
+<li>若无依据支撑 → 明确声明「资料中未找到依据」，不编造（对标「资料不存在支撑时拒绝作答」）。</li>
+<li>关键指标：<strong>引用可追溯率</strong>（抽 100 条答案，能点回原文的比例）目标 ≥ 95%。</li>
+</ul>
+<h4 id="h-52-4-6-3-学术诚信与教学护栏-助学-Agent-专项-">4.6.3 学术诚信与教学护栏（助学 Agent 专项）</h4>
+<ul>
+<li><strong>引导优先</strong>：苏格拉底式提问、分步提示，直接答案需学生显式请求且记录。</li>
+<li><strong>不代写</strong>：检测到「帮我写作业/论文」类请求，转为「讲解 + 提纲 + 自查清单」。</li>
+<li><strong>学生资料隔离</strong>：学生上传的资料默认仅本人可见；不进公共库；教师不可见（除学生主动分享）。</li>
+<li><strong>未成年人/个人信息保护</strong>：上传内容做身份证号、手机号等敏感信息提示与脱敏建议。</li>
+</ul>
+<h3 id="h-53-4-7-可观测性-评测与成本治理">4.7 可观测性、评测与成本治理</h3>
+<h4 id="h-54-4-7-1-全链路可观测">4.7.1 全链路可观测</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>对象</th><th>记录内容</th></tr></thead><tbody>
+<tr><td>会话</td><td>会话 ID、上下文 token 曲线、每次压缩事件、分叉关系</td></tr>
+<tr><td>任务</td><td>任务 ID、计划快照、每步耗时、工具调用序列、重试、熔断、终态</td></tr>
+<tr><td>工具</td><td>名称、参数摘要（脱敏）、结果状态、耗时、沙箱模式、审批记录</td></tr>
+<tr><td>模型</td><td>模型、prompt 版本、token 进出、命中缓存、成本</td></tr>
+<tr><td>产物</td><td>产物 ID、类型、版本、内容哈希、校验结果、引用数</td></tr>
+<tr><td>检索</td><td>主体声明、过滤表达式、召回 ID 列表、Rerank 分数（<strong>用于排查越权</strong>）</td></tr>
+<tr><td>内容安全</td><td>审核结果、命中规则、处置动作</td></tr>
+</tbody></table></div>
+<p><strong>轨迹回放（Trace Replay）</strong>：管理员可按任务 ID 回放完整执行链，用于问题定位与审计复现。API Key 与凭据<strong>永不进入任何日志</strong>。</p>
+<h4 id="h-55-4-7-2-评测体系">4.7.2 评测体系</h4>
+<p><strong>（1）Agent 能力评测集（黄金集）</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>评测集</th><th>规模（首期）</th><th>关键指标</th></tr></thead><tbody>
+<tr><td>备课任务集（含 6 学科 × 3 学段 × 5 类型产物）</td><td>120 条</td><td>任务完成率、字段完整率、一次通过率、教师满意度（盲评 1–5 分）</td></tr>
+<tr><td>网页课件/动画集</td><td>40 条</td><td>可渲染率、交互可用率、视觉质量评分、生成耗时</td></tr>
+<tr><td>办公任务集（含表格/文档/填报）</td><td>80 条</td><td>结果正确率（与人工对照）、回执成功捕获率</td></tr>
+<tr><td>知识库问答集</td><td>200 条（含 60 条负例）</td><td><strong>召回率</strong>、<strong>越权率（目标 0）</strong>、引用可追溯率、拒答正确率</td></tr>
+<tr><td>助学引导集</td><td>60 条</td><td>引导有效性、不代写率（应 100%）、引用准确率</td></tr>
+</tbody></table></div>
+<p><strong>（2）回归机制</strong></p>
+<ul>
+<li>每次改动（提示词、工具、模型切换）自动跑黄金集，产出对比报告（质量/成本/时延三维）。</li>
+<li>越权率、不代写率、危险动作拦截率属<strong>红线指标</strong>，任一回归即阻断发布。</li>
+</ul>
+<p><strong>（3）自动审核的人机分工</strong></p>
+<ul>
+<li>模型自评<strong>不作为验收依据</strong>；验收以「确定性校验 + 独立审校员 + 人工抽检」为准。</li>
+</ul>
+<h4 id="h-56-4-7-3-成本治理">4.7.3 成本治理</h4>
+<ul>
+<li><strong>分层模型</strong>：小模型跑分类、摘要、标题、检索改写；大模型只跑推理与生成。</li>
+<li><strong>缓存</strong>：检索结果、Embedding、常用模板产物做内容哈希缓存。</li>
+<li><strong>预算闸门</strong>：单任务 token/费用上限、单用户日/月配额、机构级配额；超限降级为轻模型或排队。</li>
+<li><strong>成本看板</strong>：按机构、平台、用户、任务类型分摊，支持导出。</li>
+</ul>
+<hr />
+<h2 id="h-57-5-四大-Agent-平台模块设计">5. 四大 Agent 平台模块设计</h2>
+<h3 id="h-58-5-1-教学-Agent-平台-教师备课-">5.1 教学 Agent 平台（教师备课）</h3>
+<h4 id="h-59-5-1-1-核心聚合根-备课项目-Preparation-Project-">5.1.1 核心聚合根：备课项目（Preparation Project）</h4>
+<blockquote><strong>不只是生成一次内容，而是完成一次备课。</strong></blockquote>
+<p>一个备课项目包含五要素，持久保存、下次可续：</p>
+<pre class="code"><code>
+备课项目
+├── 基础信息   课程/学段/学时/学生画像/教学模式/输出语言
+├── 参考资料   教材、课件、旧教案、标准、案例、图片、视频
+├── 对话历史   围绕本项目的连续讨论（含计划与修改意见）
+├── 成果列表   多类型 × 多版本，可下载 / 分享 / 续改
+└── 项目记忆   已确认的口径、模板、约束、偏好（供 Agent 复用）
+</code></pre>
+<h4 id="h-60-5-1-2-功能模块">5.1.2 功能模块</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>模块</th><th>功能</th></tr></thead><tbody>
+<tr><td>备课工作台</td><td>项目 CRUD、进度、资料拖拽上传、对话、产物面板、版本对比</td></tr>
+<tr><td>知识库管理</td><td>课程库/教材库/素材库/公共库；上传解析、标签（学科—年级—章节—知识点—活动类型）、切片预览、可见性（私有/课程/全校公开）、发布到公共库（发到学生端）</td></tr>
+<tr><td>教案生成</td><td>教学模式可选（BOPPPS、任务驱动、项目式、翻转课堂、5E、案例式）；输出结构化教案（目标/重难点/过程/板书/作业/反思）</td></tr>
+<tr><td>课件生成</td><td><strong>单文件 HTML 课件</strong>：翻页、目录、动画过渡、交互小测、响应式；可导出 PDF/PPTX、可发布为广场作品</td></tr>
+<tr><td>可视化动画</td><td>原理动画、过程演示、结构拆解；支持逐帧/分步播放、参数可调</td></tr>
+<tr><td>图表可视化</td><td>数据图表、思维导图、流程图、知识图谱视图</td></tr>
+<tr><td>配套产物</td><td>活动单、随堂练习、分层作业、说课稿、试讲稿、教学计划、微课脚本、板书优化版、资源清单</td></tr>
+<tr><td>教研协作</td><td>组内共享、评审批注、版本对比合并、模板沉淀为校本规范</td></tr>
+<tr><td>课堂辅助（选配）</td><td>随堂小测二维码、分组建议、课堂互动页</td></tr>
+</tbody></table></div>
+<h4 id="h-61-5-1-3-网页课件与动画的技术实现方案-重点-">5.1.3 网页课件与动画的技术实现方案（重点）</h4>
+<p><strong>产物规范（单文件、自包含、可离线）</strong></p>
+<pre class="code"><code>
+产物 = 一个 .html 文件
+├── &lt;style&gt;    内联 CSS，使用平台 Design Token 导出的静态变量（支持深/浅两套）
+├── &lt;script&gt;   内联 JS，无外部网络依赖（图表库、动画引擎以本地打包形式内联）
+└── assets    图片以 data-URI 或同目录 .assets/ 打包；导出时压缩为单文件
+</code></pre>
+<p><strong>渲染与生成管线</strong></p>
+<ol>
+<li><strong>大纲先行</strong>：Agent 先生成结构化课件大纲（页/节/知识点/交互点），教师确认后再生成页面。</li>
+<li><strong>模板引擎</strong>：内置课件模板（标题页、目录、图文、对比、时间线、流程图、代码演示、测验、总结页），模板以受控组件形式存在，保证视觉一致。</li>
+<li><strong>图表/动画</strong>：<code>viz.chart</code> 生成声明式配置渲染为图表；<code>viz.animate</code> 生成「分步讲解动画」（时间轴 + 关键帧 + 旁白字幕）；复杂 3D 场景走轻量 WebGL 模板。</li>
+<li><strong>沙箱验证</strong>：<code>page.preview</code> 在沙箱起静态服务 + 无头浏览器渲染，检查控制台错误、元素可见性、翻页交互；<code>page.screenshot</code> 逐页截图，用于「防提前宣告完成」。</li>
+<li><strong>导出</strong>：导出 PDF（打印样式）、导出 PPTX（结构化映射：每页标题→占位符、图→图片）、导出 HTML 压缩包。</li>
+<li><strong>发布</strong>：一键发布到用户广场/课程公开区，附带封面与简介；学生端可直接打开使用。</li>
+</ol>
+<p><strong>质量约束（钩子强制）</strong></p>
+<ul>
+<li>无外部 CDN 依赖（离线可用）；无 JS 运行错误；每页有可读标题；对比度达标；单文件 ≤ 8MB（超限自动压缩图片）。</li>
+</ul>
+<h4 id="h-62-5-1-4-教师端关键交互流程-文字线框-">5.1.4 教师端关键交互流程（文字线框）</h4>
+<pre class="code"><code>
+[首页] 大标题「你好，今天想完成什么？」+ 三枚模式胶囊（备课 / 办公 / 竞赛）
+   ↓ 点击「备课」
+[备课向导] ① 选课程 → ② 传资料（可跳过，从知识库选） → ③ 说要求（自然语言）
+   ↓
+[计划确认] Agent 列出 5–7 步计划（每步含验收标准）→ [确认] 或 [修改]
+   ↓
+[执行中] Todo 面板逐项打勾；产物卡片按类型实时出现（生成中/需修正/已完成）
+   ↓
+[成果面板] 教案 · 课件 · 动画 · 练习 · 活动单 · 说课稿｜多版本｜下载｜分享｜继续改
+</code></pre>
+<h3 id="h-63-5-2-办公-Agent-平台-行政-">5.2 办公 Agent 平台（行政）</h3>
+<h4 id="h-64-5-2-1-文档能力矩阵">5.2.1 文档能力矩阵</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>类型</th><th>读写</th><th>典型任务</th></tr></thead><tbody>
+<tr><td>Word</td><td>解析/生成/改写</td><td>通知、请示、报告、纪要、制度、评审材料</td></tr>
+<tr><td>Excel</td><td>解析/生成/公式/透视</td><td>汇总统计、名单核对、值班表、预算表、批量台账</td></tr>
+<tr><td>PPT</td><td>解析/生成</td><td>汇报、培训、活动方案</td></tr>
+<tr><td>PDF</td><td>解析/拆分/合并/加水印/转换</td><td>材料归档、批量盖章位、扫描件整理</td></tr>
+<tr><td>图片</td><td>OCR/裁剪/拼接</td><td>扫描件转文字、证件归类</td></tr>
+</tbody></table></div>
+<h4 id="h-65-5-2-2-特殊能力一-浏览器自动化">5.2.2 特殊能力一：浏览器自动化</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>能力</th><th>说明</th></tr></thead><tbody>
+<tr><td>收藏夹检索</td><td>按关键词在书签标题/URL/目录路径检索，不打开页面即可定位</td></tr>
+<tr><td>页面读取</td><td>结构化读取（正文、表格、表单字段、可访问性树），Markdown 化</td></tr>
+<tr><td>表单填报</td><td>按字段映射自动填写，<strong>逐字段回显待确认</strong>，提交前二次确认</td></tr>
+<tr><td>提交与回执</td><td>提交后捕获回执编号/记录 ID，写入回执台账</td></tr>
+<tr><td>文件上传下载</td><td>上传指定文件、下载产出文件到工作区</td></tr>
+<tr><td>多标签作业</td><td>并行读取多个页面（跨页并行、同页排队）</td></tr>
+<tr><td>结果留痕</td><td>每步页面快照 + 操作日志 + 视频回放（可选）</td></tr>
+</tbody></table></div>
+<p><strong>典型场景</strong>：教务系统批量录入、上级平台材料填报、通知发布、成绩/考务数据抓取（只读）、供应商/政府采购门户查询。</p>
+<h4 id="h-66-5-2-3-特殊能力二-电脑控制">5.2.3 特殊能力二：电脑控制</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>能力</th><th>说明</th></tr></thead><tbody>
+<tr><td>屏幕观察</td><td>截图 + 窗口/控件识别（结构化优先）</td></tr>
+<tr><td>键鼠操作</td><td>点击、输入、滚动、快捷键、拖拽</td></tr>
+<tr><td>应用操作</td><td>打开本地应用、菜单导航、文件另存（受白名单约束）</td></tr>
+<tr><td>全流程录屏</td><td>每步截图 + 连续录像，任务后生成操作报告</td></tr>
+<tr><td>驾驶舱</td><td>人工可见执行、随时中止（ESC）</td></tr>
+</tbody></table></div>
+<p><strong>默认工作方式：先给步骤脚本 → 人工确认 → 执行 → 报告。</strong> 这对院校行政场景既是能力也是合规要求。</p>
+<h4 id="h-67-5-2-4-场景模板库">5.2.4 场景模板库</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>场景</th><th>输入</th><th>输出</th></tr></thead><tbody>
+<tr><td>通知发布</td><td>事项要素（时间/地点/对象/要求）</td><td>通知正文 + 发布稿 + 附件清单</td></tr>
+<tr><td>数据汇总</td><td>多份分散表格</td><td>汇总表 + 差异说明 + 图表</td></tr>
+<tr><td>名单核对</td><td>两份名单</td><td>交集/差集/疑似重复</td></tr>
+<tr><td>材料归档</td><td>一堆文件</td><td>规范命名 + 分类目录 + 归档索引</td></tr>
+<tr><td>会议纪要</td><td>录音/笔记</td><td>纪要 + 待办清单（含负责人/时限）</td></tr>
+<tr><td>批量填报</td><td>名单 + 目标表单</td><td>自动化填报 + 回执台账</td></tr>
+<tr><td>公文写作</td><td>事项 + 文种</td><td>符合公文格式的成稿</td></tr>
+</tbody></table></div>
+<h3 id="h-68-5-3-比赛-Agent-平台-竞赛-">5.3 比赛 Agent 平台（竞赛）</h3>
+<h4 id="h-69-5-3-1-信息源与采集">5.3.1 信息源与采集</h4>
+<p><strong>来源分层</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>层级</th><th>来源</th><th>更新频率</th></tr></thead><tbody>
+<tr><td>世界职业院校技能大赛（世校赛）</td><td>官方门户、赛事规程、赛项清单</td><td>赛季内高频</td></tr>
+<tr><td>国家级</td><td>全国职业院校技能大赛及执行规划（2023—2027）</td><td>年度</td></tr>
+<tr><td>省级</td><td>各省教育厅/省赛平台通知、实施方案、名额分配表、赛程安排</td><td>赛季内高频</td></tr>
+<tr><td>校/市级</td><td>院校官网通知、校内选拔方案</td><td>随时</td></tr>
+<tr><td>行业/企业赛</td><td>行业协会、企业杯赛</td><td>随时</td></tr>
+</tbody></table></div>
+<p><strong>采集管道（必须可审计）</strong></p>
+<pre class="code"><code>
+发现(定时抓取 + 人工录入) → 抓取(HTML/PDF/Excel) → 解析(正文/附件/表格)
+→ 结构化(赛事/赛道/赛项/组别/时间/地点/承办/联系人/文件)
+→ 去重与合并(同文异源) → 来源标注(URL + 抓取时间 + 原文哈希)
+→ 时效性判定(有效/即将截止/已过期) → 人工校核(关键字段)
+→ 发布(仅校核通过的信息对全校可见)
+</code></pre>
+<p><strong>可信度规则（不可跳过）</strong></p>
+<ul>
+<li>每条信息必须携带：<strong>来源 URL、来源类型（官方/院校/第三方）、抓取时间、更新时间、校核状态</strong>。</li>
+<li>未校核信息标注「待核实」，<strong>绝不展示为确定事实</strong>；不虚构成绩、不臆测赛果。</li>
+<li>原文文件<strong>一律保留原件</strong>（PDF/Excel），并展示其版本与哈希，便于核对。</li>
+</ul>
+<h4 id="h-70-5-3-2-界面模块">5.3.2 界面模块</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>模块</th><th>功能</th></tr></thead><tbody>
+<tr><td>赛事总览</td><td>卡片流 + 筛选（层级/省份/赛道/组别/时间/状态）；「即将截止」置顶</td></tr>
+<tr><td><strong>时间线（全局）</strong></td><td>横向时间轴：规程发布 → 报名 → 校赛 → 省赛 → 国赛/世校赛；可缩放到月/周</td></tr>
+<tr><td><strong>赛程线（单赛事）</strong></td><td>单场赛事的详细赛程：报到、领队会、设备调试、正式比赛、成绩公示；含时间与地点</td></tr>
+<tr><td>日历视图</td><td>月历呈现关键节点，支持订阅导出 <code>.ics</code></td></tr>
+<tr><td>赛道与赛项</td><td>赛道树（38 赛道结构）+ 赛项详情（规程要点、组别、组队要求、评分维度）</td></tr>
+<tr><td>文件中心</td><td>规程/方案/名单/赛程 表的<strong>在线预览</strong>（PDF 阅读器）与<strong>下载</strong>；分类与检索</td></tr>
+<tr><td>我的关注</td><td>关注赛道/赛项/省份 → 节点提醒（站内 + 邮件/企业微信）</td></tr>
+<tr><td>备赛辅助</td><td>赛项规程解读、训练计划、历年资料库、报名材料清单与检查表</td></tr>
+<tr><td>成绩与荣誉</td><td>成绩公示与获奖名单（仅引用官方文件，带来源链接）</td></tr>
+</tbody></table></div>
+<h4 id="h-71-5-3-3-学生与教师差异">5.3.3 学生与教师差异</h4>
+<ul>
+<li><strong>学生</strong>：可浏览、关注、提醒、下载公开文件、查看备赛资料；不可见院内未公开的选拔安排。</li>
+<li><strong>教师</strong>：额外可见「院内选拔组织、名额分配、教练编排、备赛任务派发」（按角色授权）。</li>
+</ul>
+<h3 id="h-72-5-4-助学-Agent-平台-学生-">5.4 助学 Agent 平台（学生）</h3>
+<h4 id="h-73-5-4-1-功能模块">5.4.1 功能模块</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>模块</th><th>功能</th><th>关键约束</th></tr></thead><tbody>
+<tr><td>我的课堂</td><td>展示加入的课程，仅能看到教师设为<strong>公开</strong>的课程知识库</td><td>数据派生自教师公开状态</td></tr>
+<tr><td>学习对话</td><td>基于课程资料的多轮对话，带页码/章节级引用</td><td>只检索有权知识库</td></tr>
+<tr><td>我的资料</td><td>上传课件/笔记/试卷/录音，自动解析入个人库</td><td>仅本人可见，不与他人共享</td></tr>
+<tr><td>可视化讲解</td><td>把知识点转为动画网页、思维导图、交互演示、分步推导</td><td>产物可保存、可在广场分享</td></tr>
+<tr><td>练习与错题</td><td>基于课程生成练习、错题归因、变式训练</td><td>引导式，不给答案纸</td></tr>
+<tr><td>学习报告</td><td>周报/章节掌握度/学习时长/薄弱点</td><td>数据仅学生本人与授权教师可见</td></tr>
+<tr><td>学习计划</td><td>目标 → 周计划 → 每日任务 → 打卡</td><td>可与课程进度联动</td></tr>
+</tbody></table></div>
+<h4 id="h-74-5-4-2-助学对话范式">5.4.2 助学对话范式</h4>
+<pre class="code"><code>
+学生：「老师讲的这个二叉树遍历我没懂」
+Agent：① 先定位（是概念不懂，还是不会写代码？）
+      ② 用课程资料里的原图/原例题解释（带引用）
+      ③ 生成一个可交互的动画演示（可点、可暂停、可改参数）
+      ④ 出一个最小练习，让学生先说思路
+      ⑤ 只在学生明确要求时才给完整代码/答案，并附自查清单
+</code></pre>
+<h3 id="h-75-5-5-用户广场-User-Plaza-">5.5 用户广场（User Plaza）</h3>
+<h4 id="h-76-5-5-1-内容模型">5.5.1 内容模型</h4>
+<div class="table-wrap"><table>
+<thead><tr><th>内容类型</th><th>说明</th><th>特殊能力</th></tr></thead><tbody>
+<tr><td>咨询求教</td><td>提问 + 可采纳最佳答案（问答式）</td><td>采纳最佳答案、指定「专家回答」标识</td></tr>
+<tr><td>心得体会</td><td>图文长文</td><td>富文本编辑、草稿、定时发布</td></tr>
+<tr><td>案例作品</td><td><strong>Agent 生成的网页/动画/课件</strong></td><td><strong>在线沙箱预览</strong>（iframe <code>sandbox</code> + CSP 白名单）、可「一键复用为模板」</td></tr>
+<tr><td>资源分享</td><td>文件/链接</td><td>文件下载权限与版权声明</td></tr>
+<tr><td>动态短帖</td><td>短内容 + 图</td><td>话题标签、@ 提及</td></tr>
+</tbody></table></div>
+<h4 id="h-77-5-5-2-互动与关系-基础模块全覆盖-">5.5.2 互动与关系（基础模块全覆盖）</h4>
+<ul>
+<li><strong>点赞</strong>（可选表情表达）、<strong>评论</strong>（支持回复、@、排序：最新/最热）、<strong>收藏</strong>（收藏夹分组，作品可加入「我的素材」）、<strong>关注</strong>（关注作者/话题/专栏）。</li>
+<li><strong>分享</strong>（站内分享 + 生成分享卡片）、<strong>举报</strong>、<strong>不感兴趣</strong>。</li>
+<li><strong>关系链</strong>：关注/粉丝、互关、消息通知（评论回复、点赞、关注、系统）。</li>
+<li><strong>作者工具</strong>：数据看板（浏览/点赞/收藏/评论）、评论管理、批量回复、置顶精选。</li>
+<li><strong>分发</strong>：推荐（基于兴趣标签 + 课程关联 + 质量分）、关注流、话题流、热榜（按时间窗热度，防刷）。</li>
+<li><strong>成长体系</strong>：积分（发帖/被赞/被收藏/优质内容/官方活动；违规扣分）、等级与权益（解锁专栏、创建话题、内容加精）、勋章（如「教案达人」「动画创作者」）。</li>
+</ul>
+<h4 id="h-78-5-5-3-内容安全与审核">5.5.3 内容安全与审核</h4>
+<pre class="code"><code>
+发布 → 敏感词与正则初筛 → AI 预审(违规/广告/侵权/低质/标题党/导流)
+     → 风险分级：低风险自动发布 / 中风险人工复核(24h内) / 高风险拦截
+     → 处置：警告 / 限流 / 删除 / 禁言 / 封禁；全程留痕，支持申诉
+</code></pre>
+<ul>
+<li><strong>作品预览沙箱</strong>：用户上传的 HTML 一律在隔离 iframe 中运行，禁止脚本访问平台会话（<code>sandbox="allow-scripts"</code> 不含 <code>allow-same-origin</code>）、禁止外部请求、禁止表单外发。</li>
+<li><strong>版权</strong>：作品需声明原创或授权来源；举报流程与处理时限公示。---</li>
+</ul>
+<h2 id="h-79-6-三端分离与权限体系">6. 三端分离与权限体系</h2>
+<h3 id="h-80-6-1-端与角色模型">6.1 端与角色模型</h3>
+<p><strong>三个前端入口</strong>（同一代码库，不同构建配置）：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>入口</th><th>域名/路径建议</th><th>默认角色</th><th>数据范围</th></tr></thead><tbody>
+<tr><td>教师端</td><td><code>edu.example.edu/teacher</code></td><td>教师、教研室、行政、管理员</td><td>自建知识库 + 授权课程 + 全平台工具</td></tr>
+<tr><td>学生端</td><td><code>edu.example.edu/student</code></td><td>学生</td><td><strong>仅公开知识库</strong> + 个人资料 + 公开赛事 + 广场</td></tr>
+<tr><td>管理端</td><td><code>edu.example.edu/admin</code></td><td>校/院管理员、审计员</td><td>组织、配额、内容审核、审计（不含业务内容本体）</td></tr>
+</tbody></table></div>
+<h3 id="h-81-6-2-登录与账号">6.2 登录与账号</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>方式</th><th>说明</th></tr></thead><tbody>
+<tr><td>统一身份认证</td><td>对接学校 CAS/OAuth2/SAML/企业微信/钉钉，实现单点登录（<strong>推荐主用</strong>）</td></tr>
+<tr><td>账号密码</td><td>备用；Argon2/bcrypt 哈希；支持二次验证</td></tr>
+<tr><td>扫码登录</td><td>移动端扫码（可选）</td></tr>
+<tr><td>邀请码</td><td>校外专家/临时访客，限时限权</td></tr>
+</tbody></table></div>
+<p><strong>登录后强制绑定</strong>：<code>tenantId</code>（机构）从登录态解析，<strong>绝不接受前端传参</strong>；用户 ID 在执行工具时由运行时强制覆盖。</p>
+<h3 id="h-82-6-3-权限矩阵-核心可见性规则-">6.3 权限矩阵（核心可见性规则）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>能力</th><th>教师</th><th>学生</th><th>管理员</th></tr></thead><tbody>
+<tr><td>教学 Agent（备课）</td><td>全部</td><td>✗</td><td>✗</td></tr>
+<tr><td>知识库-自建</td><td>全部（可设公开/私有）</td><td>✗</td><td>✗</td></tr>
+<tr><td>知识库-公开（教师发布）</td><td>全部</td><td><strong>只读 + 检索 + 引用</strong></td><td>✗</td></tr>
+<tr><td>知识库-他人私有</td><td>仅被显式共享时</td><td>✗</td><td>✗</td></tr>
+<tr><td>办公 Agent</td><td>全部</td><td>✗</td><td>✗</td></tr>
+<tr><td>电脑控制</td><td>需授权 + 逐次确认</td><td>✗</td><td>✗</td></tr>
+<tr><td>比赛 Agent</td><td>全部 + 院内管理视图</td><td>浏览/关注/下载</td><td>配置数据源</td></tr>
+<tr><td>助学 Agent</td><td>✗（教师可用「AI 助教」视图查看课程提问统计）</td><td>全部</td><td>✗</td></tr>
+<tr><td>用户广场</td><td>发布 + 互动</td><td>发布 + 互动</td><td>审核 + 处置</td></tr>
+<tr><td>设置-个人</td><td>全部</td><td>全部</td><td>全部</td></tr>
+<tr><td>设置-机构（模型/配额/策略）</td><td>✗</td><td>✗</td><td>全部</td></tr>
+<tr><td>审计日志</td><td>✗</td><td>✗</td><td>全部（脱敏）</td></tr>
+</tbody></table></div>
+<h3 id="h-83-6-4-知识库可见性模型-学生端隔离的实现关键-">6.4 知识库可见性模型（学生端隔离的实现关键）</h3>
+<pre class="code"><code>
+knowledge_base.visibility ∈ { private, course, org, public }
+                            │        │       │      └─ 全校/全网公开 → 学生端可见
+                            │        │       └─ 机构内教师可见（学生端不可见）
+                            │        └─ 指定课程师生可见（学生端可见该课程）
+                            └─ 仅创建者可见
+</code></pre>
+<p><strong>铁律</strong>：学生端的<strong>任何</strong>检索请求，都在向量库查询的 <code>where</code> 中前置注入</p>
+<p><code>tenant_id = 当前机构 AND visibility IN ('public','course') AND (course_id IN 已选修课程 OR visibility='public') AND status='active'</code>，</p>
+<p>并在结果返回后再做一次应用层断言。<strong>不依赖任何提示词约束。</strong></p>
+<h3 id="h-84-6-5-数据权限层次">6.5 数据权限层次</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>层</th><th>规则</th></tr></thead><tbody>
+<tr><td>机构级</td><td>所有查询带 <code>tenant_id</code>（行级安全，数据库 RLS 兜底）</td></tr>
+<tr><td>课程级</td><td>教师仅见自己授课课程；院系管理员见本院系</td></tr>
+<tr><td>班级级</td><td>学生练习与学习报告按班级聚合时做匿名化</td></tr>
+<tr><td>个人级</td><td>个人资料、会话、产物默认私有；分享需显式操作</td></tr>
+<tr><td>字段级</td><td>手机号、身份证等敏感字段加密存储，展示脱敏，审计留痕</td></tr>
+</tbody></table></div>
+<hr />
+<h2 id="h-85-7-前端设计与设计系统">7. 前端设计与设计系统</h2>
+<h3 id="h-86-7-1-参考图布局解析-把图片抽象为规格-">7.1 参考图布局解析（把图片抽象为规格）</h3>
+<p>参考图是典型的「<strong>左侧纵向导航 + 顶部工具条 + 中央会话工作区</strong>」布局，其结构可拆为六块：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>区域</th><th>参考图中的内容</th><th>本平台的设计规格</th></tr></thead><tbody>
+<tr><td>A 标题栏（顶部）</td><td>左：品牌 logo + 名称 + 徽标；右：搜索、消息、网络、皮肤、安全、历史、任务、帮助、升级按钮、窗口控制</td><td>高 <strong>48px</strong>；左侧品牌区宽 <strong>232px</strong>（与侧栏对齐）；右侧图标按钮 <strong>32×32</strong>、间距 8px</td></tr>
+<tr><td>B 主侧栏（左）</td><td>一组一级功能（新建任务、定时任务、文件管理、我的知识库、技能·专家·连接器、灵感广场、应用商店、我的应用），中部为<strong>可折叠的分组列表</strong>（任务、空间、具体会话），底部用户卡片</td><td>宽 <strong>232px</strong>，可折叠为 <strong>64px</strong> 图标条；分组可折叠；会话项支持 hover 出现「更多」菜单</td></tr>
+<tr><td>C 中央工作区</td><td>空态：大标题 + 一句话副标题 + 模式胶囊（如「日常办公 / 代码开发」）+ 底部大输入框</td><td><strong>最大宽度 880px</strong> 居中；空态标题 <strong>32px/600</strong>，副标题 <strong>14px/次要色</strong></td></tr>
+<tr><td>D 输入区</td><td>多行输入 + 左下「+」+ 功能胶囊（自动执行、模型选择、知识库检索、连接器）+ 右下圆形发送按钮 + 底部「选择工作目录」与合规提示</td><td>圆角 <strong>16px</strong>、内高 ≥ <strong>96px</strong>、胶囊高 <strong>32px</strong>、发送按钮 <strong>40px</strong> 圆形</td></tr>
+<tr><td>E 会话/任务列表</td><td>会话标题 + 相对时间 + 「更多」</td><td>行高 <strong>34px</strong>、hover 底色、当前项高亮</td></tr>
+<tr><td>F 底部用户区</td><td>头像 + 账号 + 身份标签，带未读角标</td><td>高 <strong>56px</strong>，头像 32px 圆形</td></tr>
+</tbody></table></div>
+<p><strong>本平台的布局扩展</strong>：中央区在「对话」之外增加<strong>三种工作区视图</strong>（右侧抽屉或全屏切换）：</p>
+<ol>
+<li><strong>产物视图</strong>：卡片网格（教案/课件/动画/表格），支持预览、下载、版本切换。</li>
+<li><strong>工作台视图</strong>：Todo 计划面板 + 工具调用轨迹 + 文件树（类似 IDE 的三栏）。</li>
+<li><strong>看板视图</strong>：比赛时间线、知识库管理、广场——由导航切换。</li>
+</ol>
+<p><strong>推荐三栏结构（教师端）</strong></p>
+<pre class="code"><code>
+┌───────────────────────────────────────────────────────────────────────┐
+│ 顶部工具条  48px                                                       │
+├──────────┬──────────────────────────────────┬─────────────────────────┤
+│ 主导航    │ 会话/内容主区                     │ 上下文面板（可折叠）      │
+│ 232px    │ flex:1（最大 880px 居中）          │ 320px                   │
+│ 可折叠64  │ 对话 / 产物 / 工作台 / 看板        │ 计划·资料·引用·产物·设置   │
+└──────────┴──────────────────────────────────┴─────────────────────────┘
+</code></pre>
+<blockquote>移动端：主导航变底部 Tab，上下文面板变抽屉；输入区吸底。</blockquote>
+<h3 id="h-87-7-2-Design-Token-三层架构">7.2 Design Token 三层架构</h3>
+<h4 id="h-88-7-2-1-第一层-原始令牌-Primitive-">7.2.1 第一层：原始令牌（Primitive）</h4>
+<pre class="code" data-lang="css"><code>
+:root {
+  /* 品牌与中性色（示例，实际以品牌规范为准；参考图为浅灰绿主色基调） */
+  --p-green-50:#f2f7f3;  --p-green-100:#e3efe6;  --p-green-500:#4f8f63;
+  --p-green-600:#3f7853;  --p-green-700:#2f5c40;
+  --p-gray-0:#ffffff;   --p-gray-50:#f8f9fa;   --p-gray-100:#f1f3f4;
+  --p-gray-200:#e6e8ea; --p-gray-400:#9aa0a6;  --p-gray-600:#5f6368;
+  --p-gray-800:#202124; --p-gray-900:#141517;
+  --p-blue-500:#3b82f6; --p-amber-500:#f59e0b; --p-red-500:#e5484d;
+  /* 间距（4pt 栅格） */ --p-space-1:4px; --p-space-2:8px; --p-space-3:12px;
+  --p-space-4:16px; --p-space-5:20px; --p-space-6:24px; --p-space-8:32px;
+  /* 圆角 */ --p-radius-sm:6px; --p-radius-md:10px; --p-radius-lg:16px; --p-radius-full:999px;
+  /* 字号 */ --p-text-xs:12px; --p-text-sm:13px; --p-text-base:14px;
+  --p-text-lg:16px; --p-text-xl:20px; --p-text-2xl:24px; --p-text-3xl:32px;
+  /* 动效 */ --p-dur-fast:120ms; --p-dur-base:200ms; --p-ease:cubic-bezier(.2,.8,.2,1);
+}
+</code></pre>
+<h4 id="h-89-7-2-2-第二层-语义令牌-Semantic-主题切换只改这一层">7.2.2 第二层：语义令牌（Semantic）——主题切换只改这一层</h4>
+<pre class="code" data-lang="css"><code>
+/* 浅色（默认） */
+:root, [data-theme="light"] {
+  --color-bg:#f7f8f7;            --color-bg-elevated:#ffffff;
+  --color-sidebar:#f2f5f2;       --color-sidebar-active:#e3efe6;
+  --color-surface:#ffffff;       --color-surface-hover:#f8f9fa;
+  --color-text-primary:#202124;  --color-text-secondary:#5f6368;
+  --color-text-tertiary:#9aa0a6; --color-text-inverse:#ffffff;
+  --color-border:#e6e8ea;        --color-border-strong:#d5d8db;
+  --color-primary:#3f7853;       --color-primary-hover:#2f5c40;
+  --color-primary-soft:#e3efe6;
+  --color-success:#2f9e5f;       --color-warning:#c47f10;
+  --color-danger:#d1363b;        --color-info:#2f6fd0;
+  --shadow-card:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.04);
+  --shadow-pop:0 8px 24px rgba(16,24,40,.12);
+}
+/* 深色：只改语义 → 原始的映射 */
+[data-theme="dark"] {
+  --color-bg:#121413;            --color-bg-elevated:#1b1e1c;
+  --color-sidebar:#171a18;       --color-sidebar-active:#243029;
+  --color-surface:#1b1e1c;       --color-surface-hover:#222623;
+  --color-text-primary:#e8ebe9;  --color-text-secondary:#a8aeaa;
+  --color-text-tertiary:#767d78; --color-text-inverse:#121413;
+  --color-border:#2b302d;        --color-border-strong:#3a403c;
+  --color-primary:#7fbf98;       --color-primary-hover:#9ad2b0;
+  --color-primary-soft:#1f2a23;
+  --color-success:#5fc98a;       --color-warning:#e0a94a;
+  --color-danger:#f2767a;        --color-info:#7aa9ee;
+  --shadow-card:0 1px 2px rgba(0,0,0,.4);
+  --shadow-pop:0 8px 24px rgba(0,0,0,.6);
+}
+</code></pre>
+<h4 id="h-90-7-2-3-第三层-组件令牌">7.2.3 第三层：组件令牌</h4>
+<pre class="code" data-lang="css"><code>
+.btn-primary { background: var(--color-primary); color: var(--color-text-inverse);
+  border-radius: var(--p-radius-md); padding: var(--p-space-2) var(--p-space-4); }
+.nav-item.active { background: var(--color-sidebar-active); color: var(--color-text-primary); }
+</code></pre>
+<p><strong>反模式（代码评审红线）</strong>：组件中禁止出现 <code>#3f7853</code>、<code>#fff</code> 等硬编码色值；一律 <code>var(--color-*)</code>。</p>
+<h3 id="h-91-7-3-主题切换实现">7.3 主题切换实现</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>要点</th><th>方案</th></tr></thead><tbody>
+<tr><td>切换机制</td><td>在 <code>&lt;html&gt;</code> 上切换 <code>data-theme="light｜dark"</code>，CSS 变量自动重算，仅触发重绘（约 16ms 级），<strong>不做 JS 状态驱动的全组件重渲染</strong></td></tr>
+<tr><td>三态</td><td><code>system</code>（跟随 <code>prefers-color-scheme</code>）/ <code>light</code> / <code>dark</code>；存于用户设置 + <code>localStorage</code></td></tr>
+<tr><td>首帧防闪</td><td>在 <code>&lt;head&gt;</code> 内联脚本中同步写入 <code>data-theme</code>（在样式表之前）</td></tr>
+<tr><td>图表联动</td><td>图表主题从语义令牌读取（网格线、tooltip、色板），主题切换时更新配置</td></tr>
+<tr><td>代码块/产物预览</td><td>产物 HTML 内嵌平台令牌的<strong>静态快照</strong>，并支持跟随宿主主题（通过 postMessage 通知 iframe 切换），保证广场作品与平台观感一致</td></tr>
+<tr><td>无障碍</td><td>深浅两套均校验 WCAG AA（正文 ≥ 4.5:1，大字 ≥ 3:1）；支持 Windows 高对比模式不破版；<code>prefers-reduced-motion</code> 时关闭动效</td></tr>
+<tr><td>验证</td><td>CI 中跑视觉回归（深浅两套 × 关键页面截图对比）</td></tr>
+</tbody></table></div>
+<h3 id="h-92-7-4-组件清单-自建-">7.4 组件清单（自建）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>类别</th><th>组件</th></tr></thead><tbody>
+<tr><td>基础</td><td>Button、IconButton、Input、Textarea、Select、Checkbox、Radio、Switch、Tag、Badge、Tooltip、Popover、Modal、Drawer、Toast、Skeleton、Empty、Divider</td></tr>
+<tr><td>布局</td><td>AppShell、Sidebar（可折叠）、TopBar、SplitPane、ContextPanel、PageHeader</td></tr>
+<tr><td>对话</td><td>MessageList、MessageBubble、StreamingText、ToolCallCard、ApprovalCard、CitationChip、CitationDrawer、Composer（含功能胶囊）、ModeChips</td></tr>
+<tr><td>任务</td><td>PlanPanel（Todo）、TaskCard、ProgressRing、ArtifactCard、ArtifactPreview、VersionSwitcher</td></tr>
+<tr><td>数据</td><td>DataTable（虚拟滚动）、FilterBar、Pagination、ChartCard、Timeline、Calendar、TreeView</td></tr>
+<tr><td>知识库</td><td>KbCard、UploadDropzone、ChunkList、TagEditor、VisibilitySelect</td></tr>
+<tr><td>广场</td><td>PostCard、FeedList、CommentThread、AuthorChip、FollowButton、ReactionBar、EditorToolbar</td></tr>
+<tr><td>赛事</td><td>EventCard、ScheduleLine、FilePreview、SourceBadge、SubscribeButton</td></tr>
+<tr><td>设置</td><td>SettingsLayout、SettingsSection、TokenPreview（主题预览）</td></tr>
+</tbody></table></div>
+<h3 id="h-93-7-5-关键交互约定">7.5 关键交互约定</h3>
+<ul>
+<li><strong>全局命令面板</strong>（<code>Ctrl/Cmd + K</code>）：跳转、搜索会话/知识库/赛事、发起新任务。</li>
+<li><strong>斜杠命令</strong>（输入框 <code>/</code>）：选择技能、专家、知识库、连接器（与参考图提示一致）。</li>
+<li><strong>流式输出</strong>：token 级流式；工具调用以「卡片」形式内联展示（可展开看参数与结果摘要）；审批以阻塞式卡片出现。</li>
+<li><strong>中断与恢复</strong>：任意时刻可「停止」；停止后状态保留为「已暂停」，可继续。</li>
+<li><strong>产物优先</strong>：任务进行中，右侧实时新增产物卡片，点击即预览（不打断对话）。</li>
+<li><strong>空态设计</strong>：大标题 + 副标题 + 模式胶囊 + 推荐技能（如「按 BOPPPS 设计一节新课」「生成一份可交互的电路原理动画」）。</li>
+<li><strong>快捷键</strong>：<code>Ctrl+Enter</code> 发送、<code>Esc</code> 中止/关闭、<code>Ctrl+/</code> 快捷键帮助。---</li>
+</ul>
+<h2 id="h-94-8-数据模型与接口设计">8. 数据模型与接口设计</h2>
+<h3 id="h-95-8-1-核心实体关系-ER-概览-">8.1 核心实体关系（ER 概览）</h3>
+<pre class="code"><code>
+org(机构) 1─n user(用户) 1─n membership(角色绑定)
+user 1─n course_member(选课/授课) n─1 course(课程)
+course 1─n knowledge_base(知识库) 1─n kb_document(文档) 1─n kb_chunk(切片)
+user 1─n conversation(会话) 1─n message(消息)
+conversation 1─n task(任务) 1─n task_step / tool_call
+task 1─n artifact(产物) 1─n artifact_version
+user 1─n project(备课项目) n─n knowledge_base
+competition(赛事) 1─n racetrack(赛道) 1─n event_item(赛项)
+competition 1─n event_schedule(赛程节点) 1─n event_file(文件)
+user n─n competition(关注) ; user n─n event_item(关注)
+post(广场帖) 1─n comment ; post 1─n reaction(点赞/收藏)
+user n─n user(follow) ; post n─n tag
+user 1─n notification ; org 1─n audit_log
+</code></pre>
+<h3 id="h-96-8-2-关键表设计要点">8.2 关键表设计要点</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>表</th><th>关键字段</th><th>说明</th></tr></thead><tbody>
+<tr><td><code>org</code></td><td>id, name, code, parent_id, quota_policy(jsonb)</td><td>支持校—院—系多级</td></tr>
+<tr><td><code>user</code></td><td>id, org_id, name, account, role_set, status, profile(jsonb)</td><td><code>tenant_id</code> 即 org_id</td></tr>
+<tr><td><code>course</code></td><td>id, org_id, code, name, teacher_ids[], term, syllabus_file_id</td><td>与教务同步</td></tr>
+<tr><td><code>knowledge_base</code></td><td>id, org_id, owner_id, course_id, name, <strong>visibility</strong>, status, chunk_count</td><td>可见性驱动学生端隔离</td></tr>
+<tr><td><code>kb_document</code></td><td>id, kb_id, title, source_uri, content_hash, version_no, status, parse_meta(jsonb)</td><td>内容哈希做幂等</td></tr>
+<tr><td><code>kb_chunk</code></td><td>id, org_id, kb_id, doc_id, chunk_no, page_no, content, <strong>acl(jsonb)</strong>, active, embedding</td><td><code>acl</code> 预留 ABAC 扩展；含 tenant 冗余便于直接过滤</td></tr>
+<tr><td><code>conversation</code></td><td>id, org_id, user_id, platform(enum), title, mode, fork_from, token_used</td><td>支持分叉</td></tr>
+<tr><td><code>message</code></td><td>id, conv_id, role, content, tool_calls(jsonb), citations(jsonb), compacted(bool)</td><td>压缩标记，原文保留</td></tr>
+<tr><td><code>task</code></td><td>id, conv_id, project_id, type, goal, status, plan(jsonb), sandbox_mode, approval_policy, budget(jsonb), cost</td><td>状态机见 8.4</td></tr>
+<tr><td><code>task_step</code></td><td>id, task_id, seq, title, acceptance, status, started_at, ended_at</td><td>Todo 面板数据源</td></tr>
+<tr><td><code>tool_call</code></td><td>id, task_id, step_id, tool, args_digest, result_digest, status, latency_ms, approval_id</td><td>轨迹</td></tr>
+<tr><td><code>approval</code></td><td>id, task_id, level, action, preview, decision, decided_by, scope(session/once)</td><td>审批留痕</td></tr>
+<tr><td><code>artifact</code></td><td>id, task_id, project_id, type, title, storage_key, hash, meta(jsonb), visibility</td><td>产物一等公民</td></tr>
+<tr><td><code>artifact_version</code></td><td>id, artifact_id, version, storage_key, diff_note, created_by</td><td>版本管理</td></tr>
+<tr><td><code>project</code></td><td>id, org_id, owner_id, course_id, title, base_info(jsonb), memory(jsonb), status</td><td>备课项目</td></tr>
+<tr><td><code>competition</code></td><td>id, level(world/national/provincial/school/industry), province, name, year, status, source_url, verified</td><td>赛事</td></tr>
+<tr><td><code>event_schedule</code></td><td>id, competition_id, item_id, node_type(规程发布/报名/报到/比赛/公示), start_at, end_at, location, note</td><td><strong>时间线与赛程线数据源</strong></td></tr>
+<tr><td><code>event_file</code></td><td>id, competition_id, item_id, title, file_type, storage_key, hash, source_url, fetched_at, verified</td><td>预览/下载</td></tr>
+<tr><td><code>post</code></td><td>id, org_id, author_id, type(ask/essay/work/resource/short), title, content, artifact_id, tags[], status, quality_score</td><td>广场</td></tr>
+<tr><td><code>comment</code></td><td>id, post_id, parent_id, author_id, content, like_count, accepted(bool)</td><td>支持采纳最佳答案</td></tr>
+<tr><td><code>reaction</code></td><td>id, target_type(post/comment), target_id, user_id, kind(like/favorite/clap)</td><td>唯一索引防重复</td></tr>
+<tr><td><code>follow</code></td><td>follower_id, target_type(user/tag/competition), target_id</td><td>关注</td></tr>
+<tr><td><code>notification</code></td><td>id, user_id, kind, payload(jsonb), read_at</td><td>站内 + 外部渠道</td></tr>
+<tr><td><code>audit_log</code></td><td>id, org_id, actor_id, action, target, detail_digest, ip, at</td><td>保留 ≥180 天，脱敏</td></tr>
+<tr><td><code>model_config</code></td><td>id, org_id, slot, provider, model, endpoint_ref, secret_ref, priority, enabled</td><td>模型路由</td></tr>
+</tbody></table></div>
+<p><strong>索引与性能要点</strong></p>
+<ul>
+<li><code>kb_chunk(org_id, kb_id, active)</code> + HNSW 向量索引；检索 SQL 中 <code>WHERE org_id=? AND kb_id IN (...) AND active</code>。</li>
+<li><code>event_schedule(competition_id, start_at)</code> 支撑时间线查询；<code>notification(user_id, read_at)</code>。</li>
+<li><code>reaction(target_type,target_id,user_id,kind)</code> 唯一索引；<code>follow(follower_id,target_type,target_id)</code> 唯一索引。</li>
+<li>热表分区：<code>message</code>、<code>tool_call</code>、<code>audit_log</code> 按月分区。</li>
+</ul>
+<h3 id="h-97-8-3-接口设计">8.3 接口设计</h3>
+<h4 id="h-98-8-3-1-REST-约定">8.3.1 REST 约定</h4>
+<pre class="code"><code>
+GET    /api/v1/conversations?platform=teacher&amp;cursor=...
+POST   /api/v1/conversations                     # 新建会话
+GET    /api/v1/conversations/{id}/messages
+POST   /api/v1/tasks                             # 创建任务（含 goal/plan_mode/tools）
+POST   /api/v1/tasks/{id}/approve                # 审批 decide=approve|approve_session|reject
+POST   /api/v1/tasks/{id}/cancel
+GET    /api/v1/tasks/{id}/stream                 # SSE
+GET    /api/v1/tasks/{id}/artifacts
+POST   /api/v1/artifacts/{id}/export?format=pdf|pptx|html|docx
+GET    /api/v1/kb                               # 知识库列表（自动按可见性裁剪）
+POST   /api/v1/kb/{id}/documents                 # 上传（分片）
+GET    /api/v1/kb/documents/{id}/chunks
+POST   /api/v1/kb/search                        # 检索（服务端注入 ACL）
+GET    /api/v1/competitions?level=&amp;province=&amp;status=
+GET    /api/v1/competitions/{id}/timeline
+GET    /api/v1/competitions/{id}/schedules
+GET    /api/v1/files/{id}/download-url          # 短路签名 URL（鉴权后）
+POST   /api/v1/posts  GET /api/v1/posts/{id}  POST /api/v1/posts/{id}/reactions
+POST   /api/v1/posts/{id}/comments  POST /api/v1/users/{id}/follow
+GET    /api/v1/settings/theme  PUT /api/v1/settings/theme
+GET    /api/v1/admin/model-slots  PUT /api/v1/admin/model-slots/{id}
+</code></pre>
+<h4 id="h-99-8-3-2-Agent-事件协议-SSE-">8.3.2 Agent 事件协议（SSE）</h4>
+<p><code>Content-Type: text/event-stream</code>，事件均为 JSON：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>事件</th><th>载荷</th><th>前端表现</th></tr></thead><tbody>
+<tr><td><code>task.started</code></td><td>taskId, platform, plan</td><td>打开 Todo 面板</td></tr>
+<tr><td><code>plan.updated</code></td><td>steps[]</td><td>勾选进度</td></tr>
+<tr><td><code>token</code></td><td>delta</td><td>流式文本</td></tr>
+<tr><td><code>thinking.hint</code></td><td>stage</td><td>「正在检索课程资料…」状态条</td></tr>
+<tr><td><code>tool.start</code></td><td>tool, argsPreview, riskLevel</td><td>内联工具卡片（进行中）</td></tr>
+<tr><td><code>tool.end</code></td><td>tool, status, resultDigest, latencyMs</td><td>卡片收合，显示结果摘要</td></tr>
+<tr><td><code>approval.required</code></td><td>approvalId, level, action, preview, options[]</td><td>阻塞式审批卡片</td></tr>
+<tr><td><code>artifact.created</code></td><td>artifactId, type, title, thumbUrl</td><td>右侧产物卡片新增</td></tr>
+<tr><td><code>artifact.updated</code></td><td>artifactId, version</td><td>卡片标记新版本</td></tr>
+<tr><td><code>citation</code></td><td>artifactId?, sources[]</td><td>引用角标可点</td></tr>
+<tr><td><code>task.paused</code> / <code>task.resumed</code> / <code>task.failed</code> / <code>task.completed</code></td><td>reason, summary</td><td>终态横幅 + 摘要</td></tr>
+<tr><td><code>budget.warning</code></td><td>used, limit</td><td>轻提示</td></tr>
+<tr><td><code>error</code></td><td>code, message, retriable</td><td>错误卡（含重试按钮）</td></tr>
+</tbody></table></div>
+<p><strong>协议原则</strong>：事件不可变、可重放（服务端按 <code>eventId</code> 持久化，断线用 <code>Last-Event-ID</code> 续传）。</p>
+<h3 id="h-100-8-4-任务状态机">8.4 任务状态机</h3>
+<pre class="code"><code>
+created → planning → awaiting_plan_approval → running → (paused) → running
+                                                   ↓
+                              awaiting_approval → running
+                                                   ↓
+                        completed / failed / cancelled / needs_revision → running
+</code></pre>
+<ul>
+<li><code>needs_revision</code>：质量门禁未通过，必须修复后才能 <code>completed</code>。</li>
+<li>所有状态跃迁写 <code>audit_log</code> 与 <code>session_events</code>。</li>
+</ul>
+<hr />
+<h2 id="h-101-9-设置模块-平台管理面-">9. 设置模块（平台管理面）</h2>
+<blockquote>要求「完整的设置模块来管理平台」——本模块分为<strong>个人域</strong>与<strong>机构域</strong>，是全平台唯一的配置入口。</blockquote>
+<h3 id="h-102-9-1-个人设置">9.1 个人设置</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>分组</th><th>项目</th></tr></thead><tbody>
+<tr><td>账号与安全</td><td>头像/昵称、绑定手机与邮箱、密码、二次验证、登录设备管理、注销</td></tr>
+<tr><td>外观与主题</td><td>主题（跟随系统/浅色/深色）、强调色、字号（标准/大）、密度（舒适/紧凑）、动效开关、代码字号</td></tr>
+<tr><td>语言与区域</td><td>界面语言、输出语言、时区、日期格式</td></tr>
+<tr><td>对话与 Agent</td><td>默认平台与模式、默认模型偏好、自动执行开关、计划确认开关、回答详细度、引用展示方式</td></tr>
+<tr><td>通知</td><td>站内/邮件/企业微信/钉钉；按类型订阅（任务完成、审批、广场互动、赛事提醒、系统公告）；免打扰时段</td></tr>
+<tr><td>数据与隐私</td><td>我的数据导出、会话清除、记忆管理（查看/删除 auto-memory）、上传记录、授权应用</td></tr>
+<tr><td>快捷键</td><td>查看与自定义</td></tr>
+</tbody></table></div>
+<h3 id="h-103-9-2-机构设置-管理员-">9.2 机构设置（管理员）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>分组</th><th>项目</th></tr></thead><tbody>
+<tr><td>组织与成员</td><td>院系/专业/班级维护、成员导入（Excel/接口）、角色分配、停用/离职处理</td></tr>
+<tr><td>身份与登录</td><td>统一认证对接（CAS/OAuth2/SAML）、密码策略、二次验证强制范围、校外访问控制</td></tr>
+<tr><td>模型与算力</td><td>能力位 → 模型映射、私有模型接入、兜底链、并发与速率限制、密钥托管状态</td></tr>
+<tr><td>Agent 策略中心</td><td>三档沙箱默认值、工具白名单（按角色）、审批策略（L2/L3 规则）、站点白名单与域名黑名单、危险命令规则、子智能体并发与深度上限、任务时长/预算上限</td></tr>
+<tr><td>知识与共享</td><td>是否允许教师发布公共库、公共库审核流程、校外分享开关、水印策略、存储配额</td></tr>
+<tr><td>内容安全</td><td>敏感词库、AI 预审开关与阈值、人工复核队列、处置规则、申诉时限</td></tr>
+<tr><td>广场管理</td><td>版块与话题、发帖权限、精选规则、举报处理、等级与积分规则</td></tr>
+<tr><td>竞赛数据</td><td>数据源配置（官方站点清单）、采集频率、校核工作流、发布权限</td></tr>
+<tr><td>集成与开放</td><td>教务/学工/一卡通、对象存储、消息渠道、开放 API 与回调、Webhook</td></tr>
+<tr><td>审计与合规</td><td>审计查询与导出、敏感操作告警、等保自查项、日志保留期</td></tr>
+<tr><td>成本与配额</td><td>机构总额、按院系/角色/平台分配、超限策略（降级/排队/拒绝）、账单导出</td></tr>
+<tr><td>系统</td><td>版本信息、功能开关（Feature Flag）、维护模式、备份策略、健康检查</td></tr>
+</tbody></table></div>
+<h3 id="h-104-9-3-设置页交互规格">9.3 设置页交互规格</h3>
+<ul>
+<li>左侧二级导航 + 右侧表单区；表单<strong>分组折叠</strong>，改动即时校验，<strong>保存前显示 diff 预览</strong>（尤其 Agent 策略与模型映射）。</li>
+<li>危险操作（删除知识库、重置配额、关闭审核）需<strong>二次确认 + 输入名称确认</strong>。</li>
+<li>策略变更<strong>版本化</strong>：记录谁在何时改了哪条策略，可回滚（影响所有 Agent 行为，必须可追溯）。</li>
+<li>策略生效<strong>不影响进行中任务</strong>（进行中任务沿用创建时的策略快照，避免中途行为突变）。---</li>
+</ul>
+<h2 id="h-105-10-研发实施计划">10. 研发实施计划</h2>
+<h3 id="h-106-10-1-建设原则">10.1 建设原则</h3>
+<ol>
+<li><strong>内核先行</strong>：Harness 内核（循环、工具、上下文、权限、可观测）必须先于业务功能完成，否则每个业务模块都会各自造一套不可控的 Agent。</li>
+<li><strong>薄切片贯通</strong>：每个里程碑都要有一条端到端可用的业务链路（而非「后端做完了前端没做」）。</li>
+<li><strong>安全默认收紧</strong>：先做「只读 + 确认后执行」，跑顺了再逐步放开；永不默认开启电脑控制全权限。</li>
+<li><strong>可私有化</strong>：所有依赖（含向量库、模型接入）均须支持校内独立部署。</li>
+<li><strong>数据可迁移</strong>：业务数据 + 文档 + 可重建的向量，随时可导出。</li>
+</ol>
+<h3 id="h-107-10-2-里程碑与验收标准">10.2 里程碑与验收标准</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>里程碑</th><th>周期</th><th>交付内容</th><th>验收标准（可判定）</th></tr></thead><tbody>
+<tr><td><strong>M0 基座</strong></td><td>第 1–2 周</td><td>仓库脚手架（前端/后端/运行时）、Design Token 与主题切换、AppShell 布局（仿参考图）、登录与组织模型、CI</td><td>深浅主题可切换且无白闪；教师/学生两个入口可登录并看到各自导航；CI 通过</td></tr>
+<tr><td><strong>M1 Agent 内核</strong></td><td>第 3–6 周</td><td>Harness 主循环、工具分发、上下文五层压缩、分层记忆、检查点、SSE 事件协议、任务状态机、轨迹存储、模型路由（≥3 能力位）、沙箱（read-only / workspace-write）</td><td>一个「文件读取 → 分析 → 生成 Markdown 产物」的任务可完成且可恢复；长任务 30 轮不丢上下文；轨迹可回放；危险命令被拦截</td></tr>
+<tr><td><strong>M2 知识库与引用</strong></td><td>第 5–9 周</td><td>上传/解析/父子切片/向量+全文混合检索/前置 ACL 过滤/引用可点回原文/知识库管理 UI</td><td>越权评测集<strong>越权率 0</strong>；引用可追溯率 ≥95%；解析成功率 ≥98%（常见格式）</td></tr>
+<tr><td><strong>M3 教学 Agent</strong></td><td>第 8–14 周</td><td>备课项目、计划确认、教案/课件(HTML)/动画/练习/活动单/说课稿、多版本、导出 PDF/PPTX、质量门禁钩子</td><td>一次备课端到端 ≤10 分钟；HTML 课件可渲染率 ≥95%；教师盲评均分 ≥4.0/5</td></tr>
+<tr><td><strong>M4 办公 Agent</strong></td><td>第 11–17 周</td><td>文档读写（Word/Excel/PPT/PDF）、浏览器自动化（隔离 profile、站点白名单、表单填报、回执校验、留痕）、批处理任务、场景模板库</td><td>填报任务回执捕获率 ≥95%；L3 动作 100% 走人工确认；操作报告完整可读</td></tr>
+<tr><td><strong>M5 比赛 Agent</strong></td><td>第 13–18 周</td><td>采集管道、结构化入库、时间线与赛程线、日历与订阅、文件预览下载、来源与时效标注、校核工作流</td><td>首批接入 ≥8 类官方来源；关键节点信息校核后发布；订阅提醒准时率 ≥99%；文件预览成功率 ≥98%</td></tr>
+<tr><td><strong>M6 助学 Agent + 广场</strong></td><td>第 16–22 周</td><td>学生端全部模块、辅导范式与学术诚信护栏、可视化讲解、练习与错题、学习报告；广场（发帖/互动/关注/审核/作品沙箱预览）</td><td>学生端<strong>只能</strong>看到公开知识库（渗透测试通过）；不代写率 100%；广场作品沙箱无同源越权；审核时延达标</td></tr>
+<tr><td><strong>M7 电脑控制 + 加固</strong></td><td>第 20–26 周</td><td>电脑控制（隔离、录屏、驾驶舱、先演示后执行）、设置模块全量、审计与合规、成本看板、性能与压测、私有化部署包</td><td>电脑控制 100% 留痕；审计可查；压测达标（500 并发）；私有化一键部署成功</td></tr>
+<tr><td><strong>M8 试点与优化</strong></td><td>第 24–30 周</td><td>校内试点（2–3 个专业、20+ 教师、200+ 学生）、评测集回归、体验优化、培训与文档</td><td>教师周活跃 ≥60%；备课耗时下降 ≥50%；NPS ≥30；红线指标无回归</td></tr>
+</tbody></table></div>
+<h3 id="h-108-10-3-团队配置与人月估算">10.3 团队配置与人月估算</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>角色</th><th>人数</th><th>主要职责</th></tr></thead><tbody>
+<tr><td>产品经理</td><td>1</td><td>需求、原型、验收、试点运营</td></tr>
+<tr><td>交互/视觉设计</td><td>1</td><td>设计系统、关键页面、动效与可访问性</td></tr>
+<tr><td>Agent 运行时工程师</td><td>2</td><td>Harness 内核、工具、上下文、权限、评测</td></tr>
+<tr><td>后端工程师</td><td>2–3</td><td>业务服务、知识库、竞赛采集、广场、审计</td></tr>
+<tr><td>前端工程师</td><td>2</td><td>双端应用、组件库、主题系统、可视化</td></tr>
+<tr><td>AI 应用工程师</td><td>1–2</td><td>提示词与技能、模型路由、RAG 效果、办公/备课场景调优</td></tr>
+<tr><td>测试/质量</td><td>1</td><td>自动化测试、评测集、安全渗透、性能</td></tr>
+<tr><td>运维/DevOps</td><td>1（可兼）</td><td>部署、监控、私有化打包</td></tr>
+</tbody></table></div>
+<p><strong>合计约 11–13 人，6–7 个月达到试点可用（M0–M6 为可用产品，M7–M8 为成熟化）。</strong></p>
+<p>若压缩到 4 个月，建议范围收敛为：教学 Agent + 办公 Agent（不含电脑控制）+ 比赛 Agent 只读 + 双端分离框架，助学与广场延后。</p>
+<h3 id="h-109-10-4-迭代排期-双周-Sprint-">10.4 迭代排期（双周 Sprint）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Sprint</th><th>周期</th><th>重点</th></tr></thead><tbody>
+<tr><td>S1–S2</td><td>第 1–4 周</td><td>M0 基座 + Harness 骨架（循环、工具、SSE）</td></tr>
+<tr><td>S3–S4</td><td>第 5–8 周</td><td>上下文压缩、记忆、检查点、知识库摄入与检索、ACL 前置过滤</td></tr>
+<tr><td>S5–S7</td><td>第 9–14 周</td><td>教学 Agent 全链路（备课项目 → 产物 → 导出 → 质量门禁）</td></tr>
+<tr><td>S8–S10</td><td>第 15–20 周</td><td>办公 Agent（文档 + 浏览器自动化 + 批处理）、比赛 Agent（采集 + 时间线）</td></tr>
+<tr><td>S11–S12</td><td>第 21–24 周</td><td>助学 Agent、广场、设置全量</td></tr>
+<tr><td>S13–S15</td><td>第 25–30 周</td><td>电脑控制、安全加固、压测、私有化、试点上线</td></tr>
+</tbody></table></div>
+<h3 id="h-110-10-5-测试与质量策略">10.5 测试与质量策略</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>类型</th><th>方法</th></tr></thead><tbody>
+<tr><td>单元/集成</td><td>覆盖率 ≥70%（业务逻辑）；Harness 内核 ≥85%（工具分发、权限门、压缩管线为关键路径）</td></tr>
+<tr><td>Agent 评测</td><td>黄金集自动回归（第 4.7.2 节）；红线指标阻断发布</td></tr>
+<tr><td>安全测试</td><td>越权渗透（横向/纵向）、提示词注入（含浏览器页面注入）、沙箱逃逸、文件上传漏洞、SSRF、XSS（重点：广场作品 iframe）</td></tr>
+<tr><td>性能</td><td>500 并发会话压测；长任务内存与上下文增长曲线；向量检索 P95 &lt; 300ms</td></tr>
+<tr><td>兼容性</td><td>Chrome/Edge 主流版本、1366×768 与 1920×1080、深色模式、移动端响应式</td></tr>
+<tr><td>UAT</td><td>真实教师备 1 节课、行政办 1 件事、学生学 1 章、教师查 1 个赛项</td></tr>
+<tr><td>视觉回归</td><td>深浅双主题 × 关键页面截图比对</td></tr>
+</tbody></table></div>
+<h3 id="h-111-10-6-风险与对策">10.6 风险与对策</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>风险</th><th>影响</th><th>概率</th><th>对策</th></tr></thead><tbody>
+<tr><td>Agent 长任务不稳定</td><td>用户流失</td><td>高</td><td>内核先行 + 检查点恢复 + 循环熔断 + 评测集回归</td></tr>
+<tr><td>生成产物质量不达教师要求</td><td>采纳率低</td><td>高</td><td>计划确认卡点 + 技能沉淀教学法 + 多版本 + 教师偏好记忆；<strong>定位为「框架生成 + 教师主导」</strong></td></tr>
+<tr><td>电脑控制/浏览器自动化安全事故</td><td>合规事故</td><td>中</td><td>隔离 profile + 站点白名单 + L3 逐次确认 + 全程留痕 + 先演示后执行</td></tr>
+<tr><td>知识库越权泄露</td><td>严重</td><td>中</td><td>检索期前置 ACL + 二次断言 + 越权评测集红线 + RLS 兜底</td></tr>
+<tr><td>赛事信息来源分散、更新不定</td><td>数据不全</td><td>高</td><td>多源采集 + 人工校核工作流 + 来源与时效标注 + 待核实标识 + 订阅兜底</td></tr>
+<tr><td>模型成本失控</td><td>预算超支</td><td>中</td><td>分层模型 + 缓存 + 预算闸门 + 成本看板</td></tr>
+<tr><td>与教务/统一认证对接周期长</td><td>阻塞上线</td><td>中</td><td>提供本地账号降级方案；接口抽象为适配器，后续替换</td></tr>
+<tr><td>学生滥用（代写作业）</td><td>舆情/教学秩序</td><td>中</td><td>引导式策略 + 不代写护栏 + 教师端可见提问统计</td></tr>
+<tr><td>内容合规风险（广场）</td><td>监管风险</td><td>中</td><td>敏感词 + AI 预审 + 人工复核 + 申诉 + 日志留存</td></tr>
+</tbody></table></div>
+<h3 id="h-112-10-7-成本估算-试点规模-1-校-3000-师生-月活-1500-">10.7 成本估算（试点规模：1 校、3000 师生、月活 1500）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>项</th><th>估算</th><th>说明</th></tr></thead><tbody>
+<tr><td>模型推理</td><td>3–8 万元/年</td><td>分层模型 + 缓存；备课类任务单次约 0.3–1.5 元，办公类 0.1–0.5 元</td></tr>
+<tr><td>向量与检索</td><td>0.5–2 万元/年</td><td>私有化 GPU 可降至电费级</td></tr>
+<tr><td>存储与带宽</td><td>1–3 万元/年</td><td>产物与录屏占大头，需配额与生命周期策略</td></tr>
+<tr><td>服务器（私有化）</td><td>一次性 15–40 万元</td><td>应用集群 + GPU 节点（可选，用于 Embedding 与私有模型）</td></tr>
+<tr><td>研发人力</td><td>约 60–80 人月</td><td>见 10.3</td></tr>
+</tbody></table></div>
+<blockquote>注：以上为量级估算，实际取决于模型选型（公有 API vs 校内私有模型）与使用强度；<strong>私有模型 + 本地 Embedding 是控制成本最有效的杠杆。</strong></blockquote>
+<hr />
+<h2 id="h-113-11-附录">11. 附录</h2>
+<h3 id="h-114-11-1-目录结构建议-项目脚手架-">11.1 目录结构建议（项目脚手架）</h3>
+<pre class="code"><code>
+superedu/
+├── apps/
+│   ├── teacher-web/          # 教师端（Vue3 + Vite）
+│   ├── student-web/          # 学生端（复用组件库，独立构建）
+│   ├── admin-web/            # 管理端
+│   └── desktop-agent/        # 电脑控制受控代理（可选）
+├── services/
+│   ├── bff/                  # 网关与聚合
+│   ├── business/             # 教学/办公/竞赛/助学/广场/设置 服务
+│   ├── kb-service/           # 知识库摄入与检索
+│   ├── collector/            # 竞赛信息采集与校核
+│   └── audit/                # 审计与合规
+├── agent-runtime/            # Harness（独立进程/服务）
+│   ├── core/                 # loop, dispatch, context, memory, checkpoint
+│   ├── guards/               # permission, approval, sandbox-policy, redaction
+│   ├── hooks/                # pre/post tool use, stop gate, pre-compact
+│   ├── subagents/            # orchestrator + 子智能体定义
+│   ├── tools/                # fs, shell, kb, doc, page, viz, browser, desktop
+│   └── policies/             # 机构级策略加载器
+├── skills/                   # 技能库（SKILL.md + 模板 + 脚本）
+├── prompts/                  # 提示词与版本（版本化、可评测）
+├── packages/
+│   ├── design-tokens/        # 三层令牌单一来源（tokens.json → CSS/JS）
+│   ├── ui/                   # 组件库
+│   └── sdk/                  # 前端 SDK（事件协议、类型定义）
+├── infra/                    # compose / k8s / 迁移脚本 / 私有化打包
+├── evals/                    # 评测集与回归脚本
+└── docs/                     # 本方案与设计文档
+</code></pre>
+<h3 id="h-115-11-2-Harness-配置示例-示意-">11.2 Harness 配置示例（示意）</h3>
+<p><strong>技能定义（<code>skills/pedagogy/boppps-lesson-plan/SKILL.md</code>）</strong></p>
+<pre class="code" data-lang="markdown"><code>
+---
+name: BOPPPS 教案设计
+description: 当教师需要按 BOPPPS 六段式（导入-目标-前测-参与式学习-后测-总结）
+             设计一次课或一节课的教案时使用。
+when_to_use: 用户提到 BOPPPS、六段式、课堂结构设计、一次课教学设计
+tools: [kb.search, kb.read, doc.render, human.ask]
+---
+
+## 步骤
+1. 读取课程大纲与教材对应章节（kb.search → kb.read），确认知识点边界。
+2. 询问缺失信息：学时、班级规模、实训条件、已有基础（human.ask，一次问全）。
+3. 按六段式产出教案骨架，每段标注时长与组织形式。
+4. 每个教学活动必须写清：教师动作 / 学生动作 / 时间 / 评价点。
+5. 自检：目标—活动—评价三者是否一一对应；不通过则回到第 3 步。
+
+## 输出规范
+- 引用知识库内容必须带 [来源: 文档名 页码]。
+- 教案字段齐全：教学目标(知识/能力/素养)、重难点、教学准备、过程、板书、作业、反思。
+</code></pre>
+<p><strong>工具策略（机构设置中的策略片段，示意）</strong></p>
+<pre class="code" data-lang="yaml"><code>
+sandbox:
+  default_mode: workspace-write
+  writable_roots: ["/workspace"]
+  protected_paths: ["/etc", "/root/.ssh", "**/credentials*", "/audit"]
+network:
+  enabled: true
+  allowed_domains: ["*.gov.cn", "*.edu.cn", "*.vcsc.org.cn", "*.openai.com"]
+  denied_domains: ["pastebin.com", "*.tk"]
+  allow_local_binding: true
+approvals:
+  reviewer: auto_review          # L2 由自动审核子智能体处理
+  always_ask:                    # L3：必须人工
+    - browser.submit
+    - browser.upload
+    - browser.download
+    - desktop.*
+    - fs.delete_outside_workspace
+    - shell.destructive
+  rules:
+    - pattern: ["git", "status"]      # 无害命令免审批
+      action: allow
+    - pattern: ["rm", "-rf", "/"]
+      action: block                   # 直接拦截
+agents:
+  max_threads: 6
+  max_depth: 1
+budget:
+  max_runtime_seconds: 3600
+  max_tokens_per_task: 400000
+  max_cost_per_task_cny: 5
+</code></pre>
+<h3 id="h-116-11-3-交付验收清单-高层-">11.3 交付验收清单（高层）</h3>
+<p><strong>功能</strong></p>
+<ul class="checklist">
+<li class="todo">教师端/学生端两个入口独立登录，导航与数据范围符合第 6 章矩阵</li>
+<li class="todo">教学 Agent 可完成「资料 → 计划 → 教案 + HTML 课件 + 动画 + 练习」全链路，含多版本与导出</li>
+<li class="todo">办公 Agent 可完成文档/表格任务与浏览器填报（含回执与留痕）</li>
+<li class="todo">比赛 Agent 具备时间线、赛程线、文件预览下载、关注提醒、来源标注</li>
+<li class="todo">助学 Agent 具备引用式对话、资料上传解析、可视化讲解、练习与报告</li>
+<li class="todo">广场具备发布（含作品沙箱预览）、点赞、评论、收藏、关注、举报、审核</li>
+<li class="todo">设置模块覆盖第 9 章全部分组，策略变更可版本化回滚</li>
+<li class="todo">深浅主题切换无闪烁，两套均通过对比度校核</li>
+</ul>
+<p><strong>质量与安全</strong></p>
+<ul class="checklist">
+<li class="todo">越权评测集越权率 = 0</li>
+<li class="todo">危险动作拦截率 100%；L3 动作 100% 人工确认</li>
+<li class="todo">Agent 红线指标（不代写率、危险拦截率）无回归</li>
+<li class="todo">审计日志完整、可回放，保留期达标</li>
+<li class="todo">500 并发压测通过；长任务 60 分钟可恢复</li>
+</ul>
+<p><strong>交付物</strong></p>
+<ul class="checklist">
+<li class="todo">源码 + 部署包（公有云 / 专属 / 私有化三种形态）</li>
+<li class="todo">管理员手册、教师上手指南、学生指南、运维手册</li>
+<li class="todo">评测集与回归报告、安全测试报告、性能测试报告</li>
+<li class="todo">试点运营方案与培训材料</li>
+</ul>
+<hr />
+<h2 id="h-117-12-结语与下一步建议">12. 结语与下一步建议</h2>
+<p>本方案把「教学工作站平台」拆成三层可独立交付的资产：</p>
+<ol>
+<li><strong>Agent 内核（Harness）</strong>——决定产品是「聊天机器人」还是「能干活的智能体」。本方案所有可靠性设计都收敛在这一层。</li>
+<li><strong>四大业务平台</strong>——教学、办公、比赛、助学，共用内核，仅差异化技能、工具与策略。</li>
+<li><strong>体验与治理</strong>——双端分离、设计系统与深浅主题、广场生态、设置与审计。</li>
+</ol>
+<p><strong>建议的启动顺序（下一步 30 天）</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>周</th><th>动作</th></tr></thead><tbody>
+<tr><td>第 1 周</td><td>确认本方案范围与里程碑；确定前端框架（Vue3 或 React）、后端栈、模型供应商与部署形态</td></tr>
+<tr><td>第 2 周</td><td>搭 M0 基座：仓库结构、Design Token 与主题系统、AppShell 布局（按第 7.1 节规格复刻参考图）、登录与组织模型</td></tr>
+<tr><td>第 3–4 周</td><td>搭 M1 Agent 内核最小闭环：主循环 + 3 个工具（fs/kb.search/page.build）+ SSE 事件协议 + 沙箱 read-only/workspace-write + 轨迹</td></tr>
+</tbody></table></div>
+<p><strong>需要与贵方确认的关键决策点（影响排期与成本）</strong></p>
+<ol>
+<li>前端框架：Vue 3（推荐，与多数院校技术栈亲和）还是 React？</li>
+<li>后端栈：Java + Spring Boot（易私有化对接）还是 Python/Node 为主？</li>
+<li>模型来源：公有 API（如国产大模型）为主，还是校内私有化模型为主？</li>
+<li>部署形态：先公有云试点，还是一次性私有化落地？</li>
+<li>首发范围：全量四平台，还是先「教学 + 办公」两个平台出成果？</li>
+</ol>
+<p>确认后即可据此进入<strong>详细设计（PRD + 交互稿 + 接口文档）与研发排期</strong>，并可直接在 <code>E:/VStudio_Project/ai/superedu</code> 启动 M0 脚手架。---</p>
+<h2 id="h-118-附录-A-决策记录与落地状态-2026-12-08-更新-">附录 A. 决策记录与落地状态（2026-12-08 更新）</h2>
+<p>第 12 章末尾列出的 5 个决策点已确认，本节记录结论与对应落地位置，避免后续再讨论。</p>
+<div class="table-wrap"><table>
+<thead><tr><th>决策点</th><th>结论</th><th>落地位置</th></tr></thead><tbody>
+<tr><td>前端框架</td><td><strong>Vue 3 + TypeScript + Vite</strong></td><td><code>apps/*</code>，<code>packages/ui</code>（SFC + <code>&lt;script setup&gt;</code>）</td></tr>
+<tr><td>首发范围</td><td><strong>四个平台全量推进</strong>（教学 / 办公 / 比赛 / 助学），按 M0–M8 里程碑逐步建设</td><td>各 <code>features/&lt;domain&gt;/</code> 视图即平台入口</td></tr>
+<tr><td>模型来源</td><td><strong>自定义配置大模型 + 支持本地部署模型（Ollama、Llama 等）</strong></td><td>模型按<strong>能力位</strong>抽象，不按厂商抽象；M1 实现 <code>agent-runtime/models/</code> 路由与兜底链</td></tr>
+<tr><td>部署形态</td><td>数据与知识库可校内私有化；模型可外部 API 与本地模型混跑</td><td>令牌、SDK、前端均无外部依赖，构建产物 <code>base: './'</code> 可离线部署</td></tr>
+<tr><td>交付节奏</td><td><strong>先定死整体结构，再逐层填充</strong>；禁止巨型文件</td><td><code>docs/架构与文件组织规范.md</code> + <code>tools/check-file-size.mjs</code> + <code>tools/check-arch.mjs</code></td></tr>
+</tbody></table></div>
+<h3 id="h-119-A-1-与方案唯一不同的一处工程选择">A.1 与方案唯一不同的一处工程选择</h3>
+<p>方案第 3.2 节原建议「npm/pnpm workspaces 多包管理」。实际落地时发现<strong>当前部署环境禁止创建符号链接</strong>（<code>fs.symlinkSync</code> 返回 <code>EISDIR</code>），workspaces 会导致安装直接失败。</p>
+<p>因此 M0 改为：</p>
+<ul>
+<li><strong>根目录单次安装</strong>（所有依赖集中在根 <code>package.json</code>）；</li>
+<li>跨包引用由 <strong>Vite alias + tsconfig paths</strong> 解析 <code>@superedu/design-tokens</code>、<code>@superedu/ui</code>、<code>@superedu/sdk</code>；</li>
+<li>依赖边界改由 <code>check:arch</code> 的 R4（禁止深链 <code>@x/src/文件</code>）强制，而非依赖 node_modules 隔离。</li>
+</ul>
+<p>环境允许符号链接时（本地开发者机器 / CI 容器）可再启用 workspaces 获得更严格隔离，改动量仅限各 <code>apps/*/package.json</code> 补回包依赖。</p>
+<h3 id="h-120-A-2-里程碑与代码位置的对应关系">A.2 里程碑与代码位置的对应关系</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>里程碑</th><th>代码落点</th><th>当前状态</th></tr></thead><tbody>
+<tr><td>M0 基座与设计系统</td><td><code>packages/design-tokens</code>、<code>packages/ui</code>、<code>apps/*</code> 外壳与首页</td><td>✅ 已完成并通过全部自检</td></tr>
+<tr><td>M1 Agent 内核最小闭环</td><td><code>agent-runtime/**</code>（新建）+ <code>packages/sdk/events.ts</code>（已就绪）</td><td>✅ 已完成（<code>docs/M1-落地说明.md</code>）</td></tr>
+<tr><td>M2 知识库与文档解析</td><td><code>services/**</code>（新建）+ <code>packages/sdk/types.ts</code>（已定义实体）</td><td>✅ 已完成（检索阶段前置权限过滤）</td></tr>
+<tr><td>M3 教学 Agent</td><td><code>apps/teacher-web/src/features/teaching/**</code>（视图骨架已就位，卡片即任务清单）</td><td>✅ 已完成（<code>docs/M2-落地说明.md</code>：备课/课件/知识库）</td></tr>
+<tr><td>M4 办公 Agent</td><td><code>apps/teacher-web/src/features/office/**</code></td><td>✅ 已完成（<code>docs/M3-落地说明.md</code>：表格汇总 + 回读核对 + 高风险确认）</td></tr>
+<tr><td>M5 比赛 Agent</td><td><code>apps/*/src/features/competition/**</code></td><td>✅ 已完成（<code>docs/M4-落地说明.md</code>：多源采集 + 证据化时间线 + 文件核验）</td></tr>
+<tr><td>M6 助学 Agent</td><td><code>apps/student-web/src/features/**</code></td><td>🟡 对话答疑与可视化讲解已可用；课堂/练习/报告仍为占位</td></tr>
+<tr><td>M7 广场 / 设置 / 治理</td><td><code>features/plaza</code>、<code>features/settings</code>、<code>services/audit</code></td><td>🟡 广场与设置双端可用（<code>docs/M5-落地说明.md</code>）；审计与内容治理待认证里程碑</td></tr>
+<tr><td>M8 硬化与试点</td><td><code>evals/**</code>、压测与安全测试报告</td><td>⏳ 下一步</td></tr>
+</tbody></table></div>
+<blockquote>每个业务视图卡片中已标注所属里程碑，开发时以「把卡片变成真实功能」为单位提交，天然满足「一次迭代只动少量文件」的节奏要求。  落地进度另见：<code>docs/M1-落地说明.md</code>（内核）、<code>docs/M2-落地说明.md</code>（教学 Agent 与知识库权限）、<code>docs/M3-落地说明.md</code>（办公 Agent）、<code>docs/M4-落地说明.md</code>（比赛 Agent）、<code>docs/M5-落地说明.md</code>（广场与设置）、<code>docs/M6-落地说明.md</code>（资源与学习面收口：知识库管理 / 产物中心 / 任务与空间 / 我的课堂）。</blockquote>
+  </main>
+</div>
+<footer>本文档由 Markdown 构建为独立 HTML（Design Token 三层令牌 + data-theme 运行时切换，无外部依赖）。</footer>
+<script>
+(function () {
+  var KEY = 'doc-theme';
+  var btns = Array.prototype.slice.call(document.querySelectorAll('#themeSwitch button'));
+  function apply(mode) {
+    var dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    btns.forEach(function (b) { b.setAttribute('data-active', String(b.dataset.mode === mode)); });
+    try { localStorage.setItem(KEY, mode); } catch (e) {}
+  }
+  var saved = 'system';
+  try { saved = localStorage.getItem(KEY) || 'system'; } catch (e) {}
+  apply(saved);
+  btns.forEach(function (b) { b.addEventListener('click', function () { apply(b.dataset.mode); }); });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+    if ((localStorage.getItem(KEY) || 'system') === 'system') apply('system');
+  });
+})();
+</script>
+</body>
+</html>

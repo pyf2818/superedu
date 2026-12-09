@@ -1,0 +1,77 @@
+/** 学生端后端访问层：身份由会话决定（服务端按会话过滤可见性），协议类型全部来自 @superedu/sdk */
+import { api, subscribeTaskEvents } from '@superedu/sdk';
+import type { AgentEvent, ArtifactRef, Citation, PlanStep, Platform, RiskLevel, TaskStatus } from '@superedu/sdk';
+
+export { subscribeTaskEvents };
+export type { AgentEvent };
+
+export interface TaskSnapshot {
+  id: string;
+  platform: Platform;
+  intent: string;
+  prompt: string;
+  status: TaskStatus;
+  plan: PlanStep[];
+  artifacts: ArtifactRef[];
+  summary?: string;
+  revisions: string[];
+  model?: string;
+  approval?: { approvalId: string; level: RiskLevel; action: string; preview: string };
+}
+
+export type ApprovalDecision = 'approve' | 'approve_session' | 'reject' | 'read_only';
+
+export interface SubmitInput {
+  platform: Platform;
+  prompt: string;
+  kbBaseIds: string[];
+  planApprovalRequired?: boolean;
+  sandbox?: 'read-only' | 'workspace-write' | 'full-access';
+}
+
+export function submitTask(input: SubmitInput): Promise<{ taskId: string; intent: string; model?: string }> {
+  return api.post('/tasks', input);
+}
+
+export function fetchTask(taskId: string): Promise<TaskSnapshot> {
+  return api.get('/tasks/' + taskId);
+}
+
+export function decideApproval(taskId: string, approvalId: string, decision: ApprovalDecision): Promise<unknown> {
+  return api.post('/tasks/' + taskId + '/approvals/' + approvalId, { decision });
+}
+
+export function cancelTask(taskId: string): Promise<unknown> {
+  return api.post('/tasks/' + taskId + '/cancel');
+}
+
+export interface KbBase { id: string; name: string; visibility: 'public' | 'private'; course?: string }
+export interface KbStats { bases: number; docs: number; chunks: number }
+
+export function fetchKbBases(): Promise<{ items: KbBase[]; stats: KbStats }> {
+  return api.get('/kb/bases');
+}
+
+export interface KbDoc { id: string; baseId: string; title: string; mime: string; size: number; preview: string }
+
+export function fetchKbDocs(baseId?: string): Promise<{ items: KbDoc[] }> {
+  const suffix = baseId ? '?baseId=' + encodeURIComponent(baseId) : '';
+  return api.get('/kb/documents' + suffix);
+}
+
+export function uploadMaterial(input: { title: string; text: string; mime?: string }): Promise<{ docId: string; chunks: number; baseId: string; stats: KbStats }> {
+  return api.post('/kb/documents', input);
+}
+
+export function searchKb(query: string, baseIds: string[] = []): Promise<{ items: Citation[]; scopedBases: string[] }> {
+  const params = '?q=' + encodeURIComponent(query)
+    + (baseIds.length ? '&baseIds=' + encodeURIComponent(baseIds.join(',')) : '');
+  return api.get('/kb/search' + params);
+}
+
+const API_BASE = (globalThis as { __SUPEREDU_API__?: string }).__SUPEREDU_API__ ?? '/api/v1';
+
+/** 产物预览地址：文件名由服务端事件给出（ArtifactRef.fileName），前端不猜路径 */
+export function artifactUrl(fileName: string): string {
+  return API_BASE + '/artifacts/' + encodeURIComponent(fileName) + '/raw';
+}

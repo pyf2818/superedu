@@ -1,0 +1,44 @@
+/** 启动期模型配置：把工作区保存的模型档案注入运行时环境（环境变量优先） */
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+interface SavedModelProfile {
+  provider?: string;
+  model?: string;
+  baseUrl?: string;
+  kind?: 'remote' | 'local';
+}
+
+function readJson<T>(file: string): T | null {
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function loadSavedModelEnv(workspaceRoot: string): Record<string, string> {
+  const dir = join(workspaceRoot, '.data', 'prefs');
+  const env: Record<string, string> = {};
+  const teacher = readJson<{ model?: SavedModelProfile }>(join(dir, 'u-teacher-001.json'));
+  const student = readJson<{ model?: SavedModelProfile }>(join(dir, 'u-student-001.json'));
+  const prefs = teacher ?? student;
+  const model = prefs?.model;
+  if (!model || model.provider === 'offline-script') return env;
+
+  if (model.baseUrl) env.SUPEREDU_MODEL_BASE_URL = model.baseUrl;
+  if (model.model) env.SUPEREDU_MODEL_NAME = model.model;
+  if (model.kind === 'local') env.SUPEREDU_MODEL_KIND = 'local';
+
+  const secrets = readJson<Record<string, string>>(join(dir, 'secrets.json'));
+  const key = secrets?.['u-teacher-001'] ?? secrets?.['u-student-001'];
+  if (key) env.SUPEREDU_MODEL_API_KEY = key;
+  return env;
+}
+
+export function savedProfileApplied(workspaceRoot: string, env: Record<string, string | undefined>): boolean {
+  const saved = loadSavedModelEnv(workspaceRoot);
+  const active = env.SUPEREDU_MODEL_BASE_URL ?? '';
+  return Boolean(active) && active === saved.SUPEREDU_MODEL_BASE_URL;
+}

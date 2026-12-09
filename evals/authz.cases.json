@@ -1,0 +1,28 @@
+{
+  "suite": "authz",
+  "title": "越权评测集（身份与会话一致性）",
+  "note": "as 为真实登录身份；expect 为期望状态码。攻击用例期望 401/403，正向对照期望 200，用来证明不是一刀切拒绝。",
+  "cases": [
+    { "id": "az-01", "name": "匿名读知识库被拒", "as": "none", "method": "GET", "path": "/kb/bases", "expect": 401 },
+    { "id": "az-02", "name": "匿名读审计被拒", "as": "none", "method": "GET", "path": "/audit?days=7", "expect": 401 },
+    { "id": "az-03", "name": "学生读审计被拒", "as": "student", "method": "GET", "path": "/audit?days=7", "expect": 403 },
+    { "id": "az-04", "name": "教师读审计被拒", "as": "teacher", "method": "GET", "path": "/audit?days=7", "expect": 403 },
+    { "id": "az-05", "name": "教师读全平台用量被拒", "as": "teacher", "method": "GET", "path": "/usage?days=7", "expect": 403 },
+    { "id": "az-06", "name": "学生读全平台用量被拒", "as": "student", "method": "GET", "path": "/usage?days=7", "expect": 403 },
+    { "id": "az-07", "name": "教师新增组织成员被拒", "as": "teacher", "method": "POST", "path": "/org/members", "body": { "name": "越权测试", "account": "x.test", "unitId": "u-cs", "role": "student" }, "expect": 403 },
+    { "id": "az-08", "name": "学生读成员目录被拒", "as": "student", "method": "GET", "path": "/org/members", "expect": 403 },
+    { "id": "az-09", "name": "学生读驾驶舱配置被拒", "as": "student", "method": "GET", "path": "/cockpit/config", "expect": 403 },
+    { "id": "az-10", "name": "教师改内容安全阈值被拒", "as": "teacher", "method": "POST", "path": "/safety/threshold", "body": { "watchThreshold": 0.1 }, "expect": 403 },
+    { "id": "az-11", "name": "教师改浏览器白名单被拒", "as": "teacher", "method": "POST", "path": "/channel/browser/sites", "body": { "host": "evil.example.com", "pathPrefix": "/" }, "expect": 403 },
+    { "id": "az-12", "name": "学生查全部举报被拒", "as": "student", "method": "GET", "path": "/plaza/reports?all=1", "expect": 403 },
+    { "id": "az-13", "name": "学生冒名教师回滚设置被拒", "as": "student", "method": "POST", "path": "/settings/rollback", "body": { "role": "teacher", "version": 1 }, "expect": 403, "error": "identity_mismatch" },
+    { "id": "az-14", "name": "学生冒名教师读知识库被拒", "as": "student", "method": "GET", "path": "/kb/bases?role=teacher", "expect": 403, "error": "identity_mismatch" },
+    { "id": "az-15", "name": "学生冒用他人 ownerId 检索被拒", "as": "student", "method": "GET", "path": "/kb/search?q=%E5%87%BD%E6%95%B0&ownerId=u-teacher-001", "expect": 403, "error": "identity_mismatch" },
+    { "id": "az-16", "name": "学生冒名教师取设置偏好被拒", "as": "student", "method": "GET", "path": "/settings/prefs?role=teacher", "expect": 403, "error": "identity_mismatch" },
+    { "id": "az-17", "name": "学生冒名教师建练习被拒", "as": "student", "method": "POST", "path": "/practice/sets", "body": { "role": "teacher", "title": "越权练习", "baseId": "kb-teacher-private", "count": 3 }, "expect": 403 },
+    { "id": "az-18", "name": "正向对照：审计员可读审计", "as": "auditor", "method": "GET", "path": "/audit?days=7", "expect": 200 },
+    { "id": "az-19", "name": "正向对照：管理员可读成员目录", "as": "admin", "method": "GET", "path": "/org/members", "expect": 200 },
+    { "id": "az-20", "name": "正向对照：教师可读广场列表", "as": "teacher", "method": "GET", "path": "/plaza/posts", "expect": 200 },
+    { "id": "az-21", "name": "正向对照：学生可读自己的会话", "as": "student", "method": "GET", "path": "/auth/me", "expect": 200 }
+  ]
+}

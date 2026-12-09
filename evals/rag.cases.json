@@ -1,0 +1,14 @@
+{
+  "suite": "rag",
+  "title": "RAG 引用可追溯率评测集",
+  "note": "每条检索命中都要能回到原文档正文：按 docId 取文档全文，命中片段必须能在正文里找到（去标点后 6 字窗口比对），否则记为不可追溯。",
+  "cases": [
+    { "id": "rag-01", "q": "函数 参数传递", "as": "teacher", "expectMinHits": 1 },
+    { "id": "rag-02", "q": "单元教学设计", "as": "teacher", "expectMinHits": 1 },
+    { "id": "rag-03", "q": "考核 学术规范", "as": "teacher", "expectMinHits": 1 },
+    { "id": "rag-04", "q": "列表 可变对象", "as": "teacher", "expectMinHits": 1 },
+    { "id": "rag-05", "q": "比赛 报名 时间线", "as": "teacher", "expectMinHits": 1 },
+    { "id": "rag-06", "q": "参数传递 列表", "as": "student", "expectMinHits": 1 }
+  ],
+  "minTraceRate": 1
+}
