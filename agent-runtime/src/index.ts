@@ -20,6 +20,7 @@ export type { AgentEvent } from '../../packages/sdk/src/index.ts';
 export { createToolRegistry } from './tools/registry.ts';
 export { bridgePiLoop, asPiTools, asPiStreamFn, toModelMessages, toolBriefs, scopeHint, GUI_TOOL_NAMES } from './core/pi-adapter.ts';
 export { runPiLoop, runPiLoopContinue } from './core/pi-loop.ts';
+export { runPiTask, type PiKernelDeps, type PiKernelOutcome } from './core/kernel-pi.ts';
 export type { PiEvent, PiMessage, PiLoopConfig, PiTool, PiToolResult } from './core/pi-types.ts';
 export { whitelist as computerWhitelist, riskOf as computerRiskOf } from './tools/computer/guard.ts';
 export { buildPlan as buildComputerPlan, type DemoPlan, type PlanStep } from './tools/computer/plan.ts';

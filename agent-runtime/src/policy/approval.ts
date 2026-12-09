@@ -25,10 +25,13 @@ export function createApprovalGate(onAsk: (req: ApprovalRequest & { taskId: stri
       seq += 1;
       const approvalId = 'ap-' + seq;
       const req: ApprovalRequest = { approvalId, level: input.level, action: input.action, preview: input.preview, options: OPTIONS };
-      onAsk({ ...req, taskId: input.taskId });
-      return new Promise((resolve) => {
+      // 先把等待者登记好再问：界面可能同步作答（测试、脚本、自动拒绝），
+      // 若先问后登记，同步调用的 decide() 会找不到等待者，ask() 永远不返回。
+      const answer = new Promise<{ approvalId: string; decision: ApprovalDecision }>((resolve) => {
         waiting.set(approvalId, { taskId: input.taskId, tool: input.action, req, resolve });
       });
+      onAsk({ ...req, taskId: input.taskId });
+      return answer;
     },
     decide(approvalId, decision) {
       const item = waiting.get(approvalId);
