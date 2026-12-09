@@ -6,6 +6,8 @@
  *  R3 同一应用内禁止跨 feature 直接引用（features/x 不得 import features/y，共享逻辑下沉到 shared/）
  *  R4 禁止深链到其他包内部（如 @superedu/ui/src/... ，只能从其入口 index 引用）
  *  R5 feature 内部超过 6 个文件时必须再分子目录（防止单目录堆积）
+ *  R6 内核不得依赖上层：agent-runtime/src/core/pi-* 不得 import 工具实现/服务/应用（内核可被单独替换）
+ *  R7 前端保持平面：apps 与 packages/ui/src 不得 import vant/pinia/vuex（设计目标是自有平面组件，不引组件库与全局状态库）
  */
 import { readdirSync, statSync, readFileSync } from 'node:fs';
 import { join, relative, dirname, resolve } from 'node:path';
@@ -72,9 +74,31 @@ for (const app of readdirSync(join(ROOT, 'apps'))) {
   }
 }
 
+// R6：纯内核（循环/类型/轮次）只认类型与回调解约，不得反向依赖工具实现、服务与前端；
+// 适配层 pi-adapter.ts / kernel-pi.ts 是唯一接缝，允许认识 ToolSpec 与注册表——接缝之外再有依赖就是设计跑偏。
+const KERNEL_FILES = ['pi-loop.ts', 'pi-types.ts', 'pi-turn.ts']
+  .map((name) => join(ROOT, 'agent-runtime', 'src', 'core', name));
+for (const file of KERNEL_FILES) {
+  const rel = relative(ROOT, file).replace(/\\/g, '/');
+  for (const spec of imports(file)) {
+    const bad = /(^|\/)tools\//.test(spec) || spec.includes('services/') || spec.includes('/apps/') || spec.includes('packages/ui');
+    if (bad) problems.push(rel + ' → R6 内核反向依赖: ' + spec);
+  }
+}
+
+// R7：前端不得引入组件库/全局状态库（平面化是设计约束，不是口味偏好）
+const UI_FILES = walk(join(ROOT, 'apps')).concat(walk(join(ROOT, 'packages', 'ui', 'src')));
+for (const file of UI_FILES) {
+  const rel = relative(ROOT, file).replace(/\\/g, '/');
+  if (!rel.startsWith('apps/') && !rel.startsWith('packages/ui/src/')) continue;
+  for (const spec of imports(file)) {
+    if (['vant', 'pinia', 'vuex'].includes(spec)) problems.push(rel + ' → R7 引入组件库/状态库: ' + spec);
+  }
+}
+
 if (problems.length) {
   console.error('✗ 架构边界检查未通过：');
   for (const p of problems) console.error('  - ' + p);
   process.exit(1);
 }
-console.log('✓ 架构边界检查通过（R1–R5）');
+console.log('✓ 架构边界检查通过（R1–R7）');
