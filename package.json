@@ -36,7 +36,8 @@
     "test:kernel": "node tools/pi-kernel-test.mjs",
     "test:pi": "node tools/pi-loop-test.mjs && node tools/pi-adapter-test.mjs && node tools/pi-kernel-test.mjs",
     "smoke:kernel": "node tools/smoke-kernel.mjs",
-    "test:catalog": "node tools/catalog-test.mjs"
+    "test:catalog": "node tools/catalog-test.mjs",
+    "test:render": "node tools/render-test.mjs"
   },
   "dependencies": {
     "vue": "^3.5.13",
