@@ -13,6 +13,7 @@ import type { ToolSpec } from '../tools/types.ts';
 import type { ModelRouter } from '../models/router.ts';
 import type { Capability, ModelMessage, ModelToolCall } from '../models/provider.ts';
 import type { RuntimePlanStep, TaskInput, ToolContext } from './types.ts';
+import { runPiTask } from './kernel-pi.ts';
 
 export interface LoopDeps {
   taskId: string;
@@ -81,6 +82,9 @@ export async function runTask(deps: LoopDeps): Promise<LoopOutcome> {
       return { status: 'failed', artifacts, summary: message, revisions };
     }
   }
+
+  // 内核选择：默认走「计划驱动」保证既有链路稳定；SUPEREDU_KERNEL=pi 时改由 pi 内核逐步决策（同一套工具/审批/事件）
+  if (process.env.SUPEREDU_KERNEL === 'pi') return runKernelPath(deps, steps, artifacts, toolCtx, emit);
 
   const saved: Checkpoint | undefined = deps.checkpoints.load(taskId);
   const startAt = saved?.cursor ?? 0;
@@ -176,4 +180,33 @@ export async function runTask(deps: LoopDeps): Promise<LoopOutcome> {
   deps.onStatus(status, artifacts);
   deps.checkpoints.save({ taskId, status, input, steps, cursor: total, artifacts: artifacts.map((a) => a.id), updatedAt: Date.now() });
   return { status, artifacts, summary, revisions };
+}
+
+/** 内核路径：模型逐步决策跑完后，把计划视图、任务状态、断点一并对齐（前端契约不变） */
+async function runKernelPath(
+  deps: LoopDeps,
+  steps: RuntimePlanStep[],
+  artifacts: ArtifactRef[],
+  toolCtx: ToolContext,
+  emit: (event: AgentEvent) => void,
+): Promise<LoopOutcome> {
+  const { taskId, input } = deps;
+  const outcome = await runPiTask({
+    taskId,
+    input,
+    tools: deps.tools,
+    gate: deps.gate,
+    router: deps.router,
+    events: deps.events,
+    context: toolCtx,
+    maxTurns: input.maxSteps,
+    isCancelled: deps.isCancelled,
+  });
+  const done: RuntimePlanStep[] = steps.map((step) => ({ ...step, status: 'done' }));
+  for (const artifact of outcome.artifacts) artifacts.push(artifact);
+  emit({ type: 'plan.updated', taskId, steps: done });
+  emit({ type: 'task.completed', taskId, summary: outcome.summary, artifacts });
+  deps.onStatus('completed', artifacts);
+  deps.checkpoints.save({ taskId, status: 'completed', input, steps: done, cursor: done.length, artifacts: artifacts.map((a) => a.id), updatedAt: Date.now() });
+  return { status: 'completed', artifacts, summary: outcome.summary, revisions: [] };
 }

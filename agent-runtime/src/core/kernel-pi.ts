@@ -29,6 +29,8 @@ export interface PiKernelDeps {
   toolNames?: string[];
   systemPrompt?: string;
   maxTurns?: number;
+  /** 取消判定：每轮动作前问一次，取消后不再执行任何动作（不可逆动作尤其不能漏） */
+  isCancelled?: () => boolean;
 }
 
 export interface PiKernelOutcome {
@@ -122,6 +124,7 @@ export async function runPiTask(deps: PiKernelDeps): Promise<PiKernelOutcome> {
       // 危险动作必须先拿人工决定；拒绝/只读一律拦下，动作不执行
       beforeToolCall: async (call) => {
         const name = call.toolCall.name;
+        if (deps.isCancelled?.()) return refuse(name, '任务已取消，未执行：' + name);
         if (rejected.has(name)) return refuse(name, '该动作此前已被拒绝，不再重复执行：' + name);
         const level = classify(name, call.toolCall.arguments).level as RiskLevel;
         if (!needsHuman(level)) return undefined;
