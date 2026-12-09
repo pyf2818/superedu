@@ -1,7 +1,7 @@
 /** 认证状态：落 .data/auth.json —— 账号（散列口令）与会话（散列票据），不落明文、不落模型上下文 */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { hashPassword } from './password.ts';
+
 import { SEED_USERS } from './users.ts';
 import type { UserRole } from '../../../../packages/sdk/src/index.ts';
 
@@ -47,7 +47,7 @@ function seedState(): AuthState {
   return {
     version: 1,
     users: SEED_USERS.map((u) => {
-      const { salt, hash } = hashPassword(u.password);
+      const { salt, hash } = u.credential;
       return {
         id: u.id,
         account: u.account,
@@ -87,7 +87,7 @@ export function createAuthStore(file: string): AuthStore {
   // 账号目录随版本扩容时补齐缺失账号（不动既有口令与锁定状态），与题库 mergeSeedContent 同一套思路
   for (const seed of SEED_USERS) {
     if (state.users.some((u) => u.id === seed.id)) continue;
-    const { salt, hash } = hashPassword(seed.password);
+    const { salt, hash } = seed.credential;
     state.users.push({
       id: seed.id, account: seed.account, name: seed.name, role: seed.role,
       orgId: seed.orgId, orgName: seed.orgName, salt, hash,
