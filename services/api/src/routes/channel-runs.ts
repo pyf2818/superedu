@@ -6,11 +6,13 @@ import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import type { BrowserFieldPlan } from '../../../../packages/sdk/src/index.ts';
 import { evidencePath, listRuns, readRun, runBrowserTask } from '../../../../agent-runtime/src/index.ts';
+import { preflightGuiRun, runGuiBrowserTask, type GuiApprovalBroker } from '../../../../agent-runtime/src/index.ts';
+import type { ModelProvider } from '../../../../agent-runtime/src/models/provider.ts';
 import type { Router } from '../http/router.ts';
-import { asString, readBody, sendJson } from '../http/respond.ts';
+import { asString, readBody, sendJson, sseComment, sseHead, sseSend } from '../http/respond.ts';
 import type { AuditStore } from '../audit/store.ts';
 
-const ROLES = ['teacher', 'org_admin', 'auditor'] as const;
+const ROLES = ['teacher', 'student', 'org_admin', 'auditor'] as const;
 const SANDBOX_CSP = "sandbox; default-src 'none'; img-src data:";
 
 const STATUS: Record<string, number> = {
@@ -32,7 +34,13 @@ function parseFields(raw: unknown): BrowserFieldPlan[] {
   return out;
 }
 
-export function registerChannelRunRoutes(router: Router, workspaceRoot: string, audit: AuditStore): void {
+export function registerChannelRunRoutes(
+  router: Router,
+  workspaceRoot: string,
+  audit: AuditStore,
+  pickModel: (capability: 'fast.chat') => ModelProvider | undefined,
+  approvals: GuiApprovalBroker,
+): void {
   /** 执行一次真实填报/提交：是否提交由 submit 决定，提交必须带 planId + planHash */
   router.post('/api/v1/channel/browser/runs', async ({ req, res, identity }) => {
     let body: Record<string, unknown>;
@@ -73,6 +81,156 @@ export function registerChannelRunRoutes(router: Router, workspaceRoot: string, 
     sendJson(res, 200, { ok: true, report: outcome.report, error: '', message: outcome.report.note });
   }, { roles: [...ROLES] });
 
+  /**
+   * GUI 模式：模型看着页面一步步决定（观察序列化 + 动作空间 + 单步循环）。
+   * 与固定计划填报并行存在，互不影响；离线脚本模型会被明确拒绝，不假装跑通。
+   *
+   * 支持两种送达方式：默认一次性返回 JSON；`?stream=1`（或 Accept: text/event-stream）边跑边推每个动作，
+   * 前端因此能显示「第 N 步点了什么」，而不是等整轮结束。前置检查在写 SSE 头之前完成，失败仍能返回真实状态码。
+   */
+  router.post('/api/v1/channel/browser/gui-runs', async ({ req, res, identity, query }) => {
+    let body: Record<string, unknown>;
+    try {
+      body = await readBody(req);
+    } catch (err) {
+      sendJson(res, 400, { error: 'bad_request', message: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    const url = asString(body.url).trim();
+    const goal = asString(body.goal).trim();
+    if (!url || !goal) {
+      sendJson(res, 400, { error: 'url_goal_required', message: '请给出目标网址与任务目标' });
+      return;
+    }
+    const budgetRaw = Number(body.budget ?? 6);
+    const budget = Number.isFinite(budgetRaw) ? budgetRaw : 6;
+    const actor = identity?.userId ?? 'anonymous';
+    const provider = pickModel('fast.chat');
+    if (!provider) {
+      audit.record({
+        actor: { id: identity?.userId ?? 'anonymous', role: identity?.role ?? 'teacher', name: identity?.name ?? '' },
+        action: 'channel.browser.gui',
+        target: url,
+        outcome: 'error',
+        detail: { error: 'gui_model_required', model: '未配置模型' },
+      });
+      sendJson(res, 409, {
+        ok: false,
+        error: 'gui_model_required',
+        message: 'GUI 模式需要一个真实可用模型：请先在设置里配置模型并重启后端服务',
+        report: null,
+      });
+      return;
+    }
+    const record = (outcome: { ok: boolean; error?: string; status?: string; steps?: number }): void => {
+      audit.record({
+        actor: { id: actor, role: identity?.role ?? 'teacher', name: identity?.name ?? '' },
+        action: 'channel.browser.gui',
+        target: url,
+        outcome: outcome.ok && outcome.status === 'completed' ? 'ok' : 'error',
+        detail: {
+          error: outcome.error ?? '',
+          runId: outcome.status ? (outcome as { runId?: string }).runId ?? '' : '',
+          status: outcome.status ?? '',
+          steps: outcome.steps ?? 0,
+          model: provider.label,
+        },
+      });
+    };
+    const pre = preflightGuiRun({ workspaceRoot, url, provider });
+    if (!pre.ok) {
+      record({ ok: false, error: pre.error });
+      const code = pre.error === 'gui_model_required' ? 409 : STATUS[pre.error] ?? 400;
+      sendJson(res, code, { ok: false, error: pre.error, message: pre.message, report: null });
+      return;
+    }
+    const wantsStream = query.get('stream') === '1' || String(req.headers.accept ?? '').includes('text/event-stream');
+
+    if (!wantsStream) {
+      const outcome = await runGuiBrowserTask({
+        workspaceRoot, url, goal, actor, provider, budget,
+        approve: (action, ctx) => approvals.request({ id: ctx.approvalId, runId: ctx.runId, action, url: pre.url }),
+      });
+      record(outcome.ok
+        ? { ok: true, status: outcome.report.status, steps: outcome.report.steps.length }
+        : { ok: false, error: outcome.error });
+      if (!outcome.ok) {
+        const code = outcome.error === 'gui_model_required' ? 409 : STATUS[outcome.error] ?? 400;
+        sendJson(res, code, { ok: false, error: outcome.error, message: outcome.message, report: null });
+        return;
+      }
+      sendJson(res, 200, { ok: true, report: outcome.report, error: '', message: outcome.report.note });
+      return;
+    }
+
+    // 逐步推送：先发 start，再把循环里的每个事件原样转发，最后发一次汇总结果
+    sseHead(res);
+    sseComment(res, 'connected');
+    let seq = 0;
+    let closed = false;
+    req.on('close', () => { closed = true; });
+    const emit = (payload: unknown): void => {
+      if (closed) return;
+      seq += 1;
+      sseSend(res, seq, payload);
+    };
+    emit({ type: 'gui.start', url: pre.url, goal, model: provider.label });
+    const outcome = await runGuiBrowserTask({
+      workspaceRoot, url, goal, actor, provider, budget,
+      onEvent: (event) => emit(event),
+      // 需要人工确认时挂起，等审批接口放行；超时或拒绝都不执行
+      approve: (action, ctx) => approvals.request({ id: ctx.approvalId, runId: ctx.runId, action, url: pre.url }),
+    });
+    if (outcome.ok) {
+      emit({ type: 'gui.result', ok: true, report: outcome.report, message: outcome.report.note });
+      record({ ok: true, status: outcome.report.status, steps: outcome.report.steps.length });
+    } else {
+      emit({ type: 'gui.error', ok: false, error: outcome.error, message: outcome.message });
+      record({ ok: false, error: outcome.error });
+    }
+    if (!closed) res.end();
+  }, { roles: [...ROLES] });
+
+  /** 待审清单：界面据此知道「现在等谁点头」（审计员只读，也能看） */
+  router.get('/api/v1/channel/browser/gui-runs/approvals', ({ res }) => {
+    const items = approvals.list().slice(-30);
+    sendJson(res, 200, { items, pending: approvals.pending().length });
+  }, { roles: [...ROLES] });
+
+  /** 放行或拒绝一个 L3 动作：只认同 runId 的挂起项，审计员不参与决定 */
+  router.post('/api/v1/channel/browser/gui-runs/:runId/approvals/:approvalId', async ({ req, res, params, identity }) => {
+    let body: Record<string, unknown> = {};
+    try {
+      body = await readBody(req);
+    } catch {
+      body = {};
+    }
+    const decision = asString(body.decision);
+    if (decision !== 'approve' && decision !== 'reject') {
+      sendJson(res, 400, { error: 'bad_decision', message: '请明确 approve 或 reject，不做默认放行' });
+      return;
+    }
+    const actor = identity?.userId ?? 'anonymous';
+    const result = approvals.decide(params.runId ?? '', params.approvalId ?? '', decision, actor);
+    audit.record({
+      actor: { id: actor, role: identity?.role ?? 'teacher', name: identity?.name ?? '' },
+      action: 'channel.browser.gui.approval',
+      target: params.approvalId ?? '',
+      outcome: result.ok ? 'ok' : 'error',
+      detail: {
+        runId: params.runId ?? '',
+        decision,
+        error: result.ok ? '' : result.error,
+        status: result.ok ? result.approval.status : '',
+      },
+    });
+    if (!result.ok) {
+      const code = result.error === 'approval_not_found' ? 404 : result.error === 'run_mismatch' ? 409 : 409;
+      sendJson(res, code, { ok: false, error: result.error, message: '这个审批号不属于该次运行，或已经处理过了' });
+      return;
+    }
+    sendJson(res, 200, { ok: true, approval: result.approval });
+  }, { roles: [...ROLES] });
   router.get('/api/v1/channel/browser/runs', ({ res }) => {
     const items = listRuns(workspaceRoot);
     sendJson(res, 200, {

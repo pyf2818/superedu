@@ -17,6 +17,8 @@ export interface AuthUserSeed {
   role: UserRole;
   orgId: string;
   orgName: string;
+  /** 只读账号：可登录浏览，任何写操作在统一入口被拒（演示/访客用） */
+  readOnly?: boolean;
   /** 口令散列（不再保存明文）；salt 固定以便仓库可复现，生产换 CAS/OIDC 后整体替换 */
   credential: PasswordHash;
 }
@@ -41,6 +43,11 @@ const SMOKE_CRED: PasswordHash = {
   salt: '736565643a752d73747564656e742d73',
   hash: '07c0afaa9500065e52add2d28e460ca487b4666899c5af509613618e5da3516c864f7963cc8e1d0eb93a2395a2882905c2021a0c024dfd062e493472bea8b7ca',
 };
+/** 游客演示账号：角色沿用 teacher（能进教师端看界面），归属学院级组织；口令 Guest@2026 属演示口令，试点环境之外必须换或停用 */
+const GUEST_CRED: PasswordHash = {
+  salt: '736565643a752d67756573742d303031',
+  hash: 'af002774e16d7ec0f534adc7662e21de25d0eac1bb5a2343193be92fd56751ee4c93d2370b1befd3856debfd7ef136ff794c941acd0fe87ae1bd2ba8970b3793',
+};
 
 export const SEED_USERS: AuthUserSeed[] = [
   { id: 'u-teacher-001', account: 'zhang.teacher', name: '张老师', role: 'teacher', orgId: 'ou-major-soft', orgName: '信息工程学院 · 软件技术', credential: TEACH_CRED },
@@ -51,6 +58,8 @@ export const SEED_USERS: AuthUserSeed[] = [
   { id: 'u-auditor-001', account: 'auditor.ict', name: '审计员', role: 'auditor', orgId: 'ou-college-01', orgName: '信息工程学院', credential: AUDITOR_CRED },
   // 冒烟专用学生：练习链路用它跑，避免污染演示学生 u-student-001 的作答与报告历史
   { id: 'u-student-smoke', account: 'smoke.student', name: '冒烟学生', role: 'student', orgId: 'ou-class-2301', orgName: '信息工程学院 · 计应2301', credential: SMOKE_CRED },
+  // 游客演示：给外部参观者一个能进教师端点一遍的账号，归属学院级组织（不含任何班级归属，故看不到具体班级成员数据）
+  { id: 'u-guest-001', account: 'guest.demo', name: '游客（演示）', role: 'teacher', orgId: 'ou-college-01', orgName: '信息工程学院 · 访客', credential: GUEST_CRED, readOnly: true },
 ];
 
 export function seedByAccount(account: string): AuthUserSeed | undefined {

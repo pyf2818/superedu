@@ -1,6 +1,7 @@
 /**
  * 浏览器通道路由：通道状态、站点白名单、填报计划。
- * 学生角色不开放（与驾驶舱一致）；白名单的新增/删除只对管理角色开放。
+ * 能力不按角色切：每个 Agent 都能用浏览器通道；安全由站点白名单、红线字段与 L3 审批守，
+ * 而白名单的新增/删除仍只对管理角色开放（这是治理动作，不是能力配额）。
  */
 import type { BrowserFieldPlan } from '../../../../packages/sdk/src/index.ts';
 import {
@@ -11,7 +12,7 @@ import { asString, readBody, sendJson } from '../http/respond.ts';
 import type { AuditStore } from '../audit/store.ts';
 import { addSchoolSite, listSites, removeSchoolSite } from '../channels/sites.ts';
 
-const TEACHING_ROLES = ['teacher', 'org_admin', 'auditor'] as const;
+const TEACHING_ROLES = ['teacher', 'student', 'org_admin', 'auditor'] as const;
 
 function parseFieldPlans(raw: unknown): BrowserFieldPlan[] {
   if (!Array.isArray(raw)) return [];

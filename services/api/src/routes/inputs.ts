@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Router } from '../http/router.ts';
+import type { Identity } from '../auth/service.ts';
 import { asString, readBody, sendJson } from '../http/respond.ts';
 import type { AuditStore } from '../audit/store.ts';
 
@@ -23,9 +24,11 @@ function profile(text: string): { header: string[]; rows: number } {
   return { header: (first ? first.split(delimiter) : []).map((c) => c.trim()), rows: Math.max(0, lines.length - 1) };
 }
 
-export function registerInputRoutes(router: Router, workspaceRoot: string, audit: AuditStore): void {
-  router.get('/api/v1/inputs', ({ res }) => {
-    const dir = uploadsDir(workspaceRoot);
+export type WorkspacePicker = (identity: Identity | null) => string;
+
+export function registerInputRoutes(router: Router, rootFor: WorkspacePicker, audit: AuditStore): void {
+  router.get('/api/v1/inputs', ({ res, identity }) => {
+    const dir = uploadsDir(rootFor(identity));
     const items = readdirSync(dir)
       .filter((f) => NAME_RE.test(f))
       .map((f) => {
@@ -69,7 +72,7 @@ export function registerInputRoutes(router: Router, workspaceRoot: string, audit
       sendJson(res, 413, { error: 'too_large', message: '单文件上限 2MB；更大的表请先在本地拆分' });
       return;
     }
-    const abs = join(uploadsDir(workspaceRoot), name);
+    const abs = join(uploadsDir(rootFor(identity)), name);
     // 先判定是否覆盖，再写文件——否则「是否覆盖」永远是 true（写之前文件还不存在）
     const existed = existsSync(abs);
     writeFileSync(abs, text.replace(/\r?\n/g, '\n'), 'utf8');
@@ -79,7 +82,10 @@ export function registerInputRoutes(router: Router, workspaceRoot: string, audit
       action: 'input.upload',
       target: name,
       outcome: 'ok',
-      detail: { size: statSync(abs).size, rows: info.rows, columns: info.header.length, overwritten: existed },
+      detail: {
+        size: statSync(abs).size, rows: info.rows, columns: info.header.length, overwritten: existed,
+        ...(identity?.guest ? { trial: true, trialId: identity.trialId } : {}),
+      },
     });
     sendJson(res, 201, { name, size: statSync(abs).size, ...info, overwritten: existed });
   });

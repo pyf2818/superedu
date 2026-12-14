@@ -8,7 +8,10 @@
  */
 import { newToken, sha256, verifyPassword } from './password.ts';
 import type { AuthStore, StoredUser } from './store.ts';
+import type { ExternalIdentity } from './oidc.ts';
 import type { UserRole } from '../../../../packages/sdk/src/index.ts';
+import { createGuestSessions } from './guest.ts';
+import { addAccount } from './accounts.ts';
 
 export interface Identity {
   userId: string;
@@ -17,6 +20,12 @@ export interface Identity {
   role: UserRole;
   orgId: string;
   orgName: string;
+  /** 只读账号（游客/访客）：统一入口据此拒绝写操作 */
+  readOnly: boolean;
+  /** 游客试用会话：可写，但写入只落在试用沙箱，正式库一律拒绝 */
+  guest?: boolean;
+  /** 试用沙箱标识：工作区隔离与登出清理都按它走 */
+  trialId?: string;
 }
 
 export interface SessionRecord {
@@ -30,13 +39,33 @@ export type LoginOutcome =
   | { ok: true; token: string; expiresAt: number; identity: Identity }
   | { ok: false; reason: 'invalid_credentials' | 'locked' | 'disabled'; lockedUntil?: number };
 
+export interface CreateAccountInput {
+  account: string;
+  password: string;
+  name: string;
+  role: UserRole;
+  orgId: string;
+  orgName: string;
+  userAgent?: string;
+}
+
+export type CreateOutcome =
+  | { ok: true; token: string; expiresAt: number; identity: Identity }
+  | { ok: false; reason: 'account_taken' };
+
 export interface AuthService {
   login(input: { account: string; password: string; userAgent?: string }): LoginOutcome;
+  /** 统一身份认证登录：票据已在 oidc.ts 验签，这里只做「票据身份 → 本地账号 → 会话」的映射与签发 */
+  loginExternal(input: { identity: ExternalIdentity; userAgent?: string }): LoginOutcome;
+  /** 自助注册：规则校验在 auth/register.ts，这里只负责查重、散列口令、落库并直接签发会话 */
+  createAccount(input: CreateAccountInput): CreateOutcome;
+  /** 游客试用会话：只在内存里，签发即登录；登出/超时由 sweep 收掉 */
+  guestLogin(input: { role: UserRole; userAgent?: string }): LoginOutcome;
   resolve(token: string): { identity: Identity; session: SessionRecord } | null;
-  logout(token: string): boolean;
+  logout(token: string): { revoked: boolean; trialId?: string };
   revokeAll(userId: string, exceptToken?: string): number;
   sessionsOf(userId: string, currentToken?: string): Array<SessionRecord & { current: boolean }>;
-  stats(): { users: number; sessions: number; locked: number };
+  stats(): { users: number; sessions: number; locked: number; guests: number };
 }
 
 export interface AuthOptions {
@@ -50,12 +79,14 @@ export interface AuthOptions {
 const DEFAULTS = { ttlMs: 12 * 3600 * 1000, maxSessionsPerUser: 5, lockAfter: 5, lockMs: 5 * 60 * 1000 };
 
 function identityOf(user: StoredUser): Identity {
-  return { userId: user.id, account: user.account, name: user.name, role: user.role, orgId: user.orgId, orgName: user.orgName };
+  return { userId: user.id, account: user.account, name: user.name, role: user.role, orgId: user.orgId, orgName: user.orgName, readOnly: user.readOnly === true };
 }
 
 export function createAuthService(store: AuthStore, opts: AuthOptions = {}): AuthService {
   const cfg = { ...DEFAULTS, ...opts };
   const now = cfg.now ?? (() => Date.now());
+  // 游客会话独立存放：不进 auth.json、不占正式会话配额，服务重启即全部失效
+  const guests = createGuestSessions({ now });
 
   const byAccount = (account: string): StoredUser | undefined =>
     store.state.users.find((u) => u.account === account.trim().toLowerCase());
@@ -113,8 +144,42 @@ export function createAuthService(store: AuthStore, opts: AuthOptions = {}): Aut
       return { ok: true, token, expiresAt, identity: identityOf(user) };
     },
 
+    loginExternal({ identity, userAgent }) {
+      prune();
+      const t = now();
+      const account = identity.account.trim().toLowerCase();
+      if (!account) return { ok: false, reason: 'invalid_credentials' };
+      let user = byAccount(account);
+      if (!user) {
+        // 首次统一身份登录：按票据落一个本地账号。凭据置为不可用（随机 secret 的散列），
+        // 这样这个账号只能走 IdP，不能被人用口令登录冒用。
+        const secret = newToken();
+        user = {
+          id: 'u-ext-' + sha256(account).slice(0, 10),
+          account, name: identity.name, role: identity.role,
+          orgId: identity.orgId, orgName: identity.orgName,
+          salt: sha256('ext:' + account).slice(0, 32),
+          hash: sha256(secret + ':no-password'),
+          status: 'active', failedAttempts: 0, lockedUntil: 0, updatedAt: t,
+        };
+        store.state.users.push(user);
+      }
+      // 老账号的角色以本地目录为准：IdP 只负责「你是谁」，权限仍由本校治理口径决定，避免票据自报提权
+      if (user.status === 'disabled') return { ok: false, reason: 'disabled' };
+      const { token, expiresAt } = createSession(user, userAgent ?? 'oidc', t);
+      return { ok: true, token, expiresAt, identity: identityOf(user) };
+    },
+
     resolve(token) {
       if (!token) return null;
+      // 游客票先查：它们不在 users/sessions 里，混进正式会话表就等于给游客开了正式账号
+      const guest = guests.resolve(token);
+      if (guest) {
+        return {
+          identity: guest.identity,
+          session: { createdAt: guest.expiresAt - 2 * 3600 * 1000, expiresAt: guest.expiresAt, lastSeenAt: now(), userAgent: guest.userAgent },
+        };
+      }
       prune();
       const t = now();
       const found = store.state.sessions.find((s) => s.tokenHash === sha256(token));
@@ -139,15 +204,17 @@ export function createAuthService(store: AuthStore, opts: AuthOptions = {}): Aut
     },
 
     logout(token) {
-      if (!token) return false;
+      if (!token) return { revoked: false };
+      const guest = guests.revoke(token);
+      if (guest.revoked) return { revoked: true, trialId: guest.trialId };
       const hash = sha256(token);
       const before = store.state.sessions.length;
       store.state.sessions = store.state.sessions.filter((s) => s.tokenHash !== hash);
       if (store.state.sessions.length !== before) {
         store.save();
-        return true;
+        return { revoked: true };
       }
-      return false;
+      return { revoked: false };
     },
 
     sessionsOf(userId, currentToken) {
@@ -180,7 +247,23 @@ export function createAuthService(store: AuthStore, opts: AuthOptions = {}): Aut
         users: store.state.users.length,
         sessions: store.state.sessions.length,
         locked: store.state.users.filter((u) => u.lockedUntil > t).length,
+        guests: guests.size(),
       };
+    },
+
+    createAccount({ account, password, name, role, orgId, orgName, userAgent }) {
+      prune();
+      const t = now();
+      const user = addAccount(store, { account, password, name, role, orgId, orgName }, t);
+      if (!user) return { ok: false, reason: 'account_taken' };
+      const { token, expiresAt } = createSession(user, userAgent ?? '', t);
+      return { ok: true, token, expiresAt, identity: identityOf(user) };
+    },
+
+    guestLogin({ role, userAgent }) {
+      // 游客不做账号查重、不落库：说明白一点，它就是「一个临时身份 + 一个临时沙箱」
+      const issued = guests.issue({ role, userAgent });
+      return { ok: true, token: issued.token, expiresAt: issued.expiresAt, identity: issued.identity };
     },
   };
 }

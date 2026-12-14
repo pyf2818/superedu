@@ -4,7 +4,10 @@ import { createHash } from 'node:crypto';
 import { basename, extname, join } from 'node:path';
 import { addSource, collectCompetition, compDir, readCompetitionState, sortTimelineNodes, type TimelineNode } from '../../../../agent-runtime/src/index.ts';
 import type { Router } from '../http/router.ts';
+import { searchOfficial } from '../competition/search.ts';
 import { asString, readBody, sendJson } from '../http/respond.ts';
+import { COMPETITION_PRESETS } from '../competition/presets.ts';
+import { getHubEvent, listHub } from '../competition/hub/index.ts';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const NAME_RE = /^[\w\u4e00-\u9fa5.()（）-]+$/;
@@ -32,6 +35,24 @@ function groupCount(nodes: TimelineNode[]): Record<string, number> {
 }
 
 export function registerCompetitionRoutes(router: Router, workspaceRoot: string): void {
+  router.get('/api/v1/competition/hub', ({ res, query }) => {
+    const view = listHub({
+      q: query.get('q') ?? '',
+      level: query.get('level') ?? '',
+      track: query.get('track') ?? '',
+    });
+    sendJson(res, 200, view);
+  });
+
+  router.get('/api/v1/competition/hub/:id', ({ res, params }) => {
+    const event = getHubEvent(params.id ?? '');
+    if (!event) {
+      sendJson(res, 404, { error: 'not_found', message: '赛事图鉴中没有这个条目：' + params.id });
+      return;
+    }
+    sendJson(res, 200, { event });
+  });
+
   router.get('/api/v1/competition/sources', ({ res }) => {
     const state = readCompetitionState(workspaceRoot);
     sendJson(res, 200, {
@@ -43,6 +64,45 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
       lastRunAt: state.lastRunAt ?? null,
       runs: state.runs.slice(-10).reverse(),
     });
+  });
+
+  router.get('/api/v1/competition/presets', ({ res }) => {
+    const state = readCompetitionState(workspaceRoot);
+    const taken = new Set(state.sources.map((s) => (s.url ?? '').replace(/\/+$/, '')));
+    sendJson(res, 200, {
+      scopes: Array.from(new Set(COMPETITION_PRESETS.map((p) => p.scope))),
+      items: COMPETITION_PRESETS.map((p) => ({
+        ...p,
+        /** 已经按同一地址登记过的源标出来，避免重复采集同一页面 */
+        imported: taken.has(p.url.replace(/\/+$/, '')),
+      })),
+    });
+  });
+
+  router.post('/api/v1/competition/presets/import', async ({ req, res }) => {
+    let body: Record<string, unknown>;
+    try {
+      body = await readBody(req);
+    } catch (err) {
+      sendJson(res, 400, { error: 'bad_request', message: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    const ids = Array.isArray(body.ids) ? body.ids.map((v) => asString(v)).filter(Boolean) : [];
+    if (!ids.length) { sendJson(res, 400, { error: 'empty_ids', message: '请先勾选要导入的信息源' }); return; }
+    const state = readCompetitionState(workspaceRoot);
+    const taken = new Set(state.sources.map((s) => (s.url ?? '').replace(/\/+$/, '')));
+    const added: string[] = [];
+    const skipped: string[] = [];
+    const failed: Array<{ id: string; error: string }> = [];
+    for (const id of ids) {
+      const preset = COMPETITION_PRESETS.find((p) => p.id === id);
+      if (!preset) { failed.push({ id, error: '预设不存在' }); continue; }
+      if (taken.has(preset.url.replace(/\/+$/, ''))) { skipped.push(preset.name); continue; }
+      const result = addSource(workspaceRoot, { name: preset.name, kind: 'http', url: preset.url });
+      if (result.ok) { added.push(preset.name); taken.add(preset.url.replace(/\/+$/, '')); }
+      else failed.push({ id, error: result.error });
+    }
+    sendJson(res, 200, { added, skipped, failed, total: readCompetitionState(workspaceRoot).sources.length });
   });
 
   router.post('/api/v1/competition/sources', async ({ req, res }) => {
@@ -62,6 +122,27 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
     });
     if (!result.ok) { sendJson(res, 400, { error: 'bad_source', message: result.error }); return; }
     sendJson(res, 201, { source: result.source });
+  });
+
+  // 联网检索：只用公开搜索页找候选官方入口，搜到的链接仍需人工确认后再采集
+  router.post('/api/v1/competition/search', async ({ req, res }) => {
+    let body: Record<string, unknown> = {};
+    try {
+      body = await readBody(req);
+    } catch {
+      body = {};
+    }
+    const term = asString(body.query).trim();
+    if (term.length < 2) {
+      sendJson(res, 400, { error: 'bad_query', message: '检索词至少两个字' });
+      return;
+    }
+    const result = await searchOfficial(term);
+    if (!result.ok) {
+      sendJson(res, 502, { error: 'search_failed', message: '联网检索失败：' + result.error });
+      return;
+    }
+    sendJson(res, 200, { query: term, hits: result.hits, note: result.note });
   });
 
   router.post('/api/v1/competition/collect', async ({ req, res }) => {

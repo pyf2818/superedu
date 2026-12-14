@@ -9,7 +9,7 @@ import { asString, readBody, sendJson } from '../http/respond.ts';
 import { scopedOrReject } from '../http/identity.ts';
 import type { UserPrefs } from '../../../../packages/sdk/src/index.ts';
 import type { AuditStore } from '../audit/store.ts';
-import { loadPrefs, prefsDir, savePrefs, viewerOf } from './settings-prefs.ts';
+import { defaults, loadPrefs, prefsDir, savePrefs, viewerOf } from './settings-prefs.ts';
 
 export type VersionAction = 'save' | 'key-set' | 'key-clear' | 'rollback';
 
@@ -54,7 +54,11 @@ export function appendVersion(
     actor: entry.actor,
     changed: entry.changed,
     // 快照里剥掉任何密钥痕迹：只留 hasKey 布尔值
-    prefs: { ...entry.prefs, model: { ...entry.prefs.model, keyMasked: undefined, hasKey: Boolean(entry.prefs.model.hasKey) } },
+    prefs: {
+      ...entry.prefs,
+      model: { ...entry.prefs.model, keyMasked: undefined, hasKey: Boolean(entry.prefs.model.hasKey) },
+      image: { ...entry.prefs.image, keyMasked: undefined, hasKey: Boolean(entry.prefs.image?.hasKey) },
+    },
   };
   list.push(version);
   writeFileSync(historyFile(root, userId), JSON.stringify(list.slice(-KEEP), null, 2), 'utf8');
@@ -71,12 +75,15 @@ export function readVersion(root: string, userId: string, version: number): Pref
 
 /** 变更点：顶层键与 model 子字段逐项比，供版本列表显示「这次改了什么」 */
 const MODEL_KEYS = ['provider', 'model', 'baseUrl', 'kind'] as const;
+const IMAGE_KEYS = ['enabled', 'provider', 'model', 'baseUrl', 'size'] as const;
 const TOP_KEYS = ['theme', 'locale'] as const;
 
 export function diffPrefs(before: UserPrefs, after: UserPrefs): string[] {
   const changed: string[] = [];
   for (const key of TOP_KEYS) if (before[key] !== after[key]) changed.push(key);
   for (const key of MODEL_KEYS) if (before.model[key] !== after.model[key]) changed.push('model.' + key);
+  for (const key of IMAGE_KEYS) if (before.image?.[key] !== after.image?.[key]) changed.push('image.' + key);
+  if (JSON.stringify(before.workbench) !== JSON.stringify(after.workbench)) changed.push('workbench');
   if (JSON.stringify(before.notifications) !== JSON.stringify(after.notifications)) changed.push('notifications');
   if (JSON.stringify(before.privacy) !== JSON.stringify(after.privacy)) changed.push('privacy');
   return changed.length ? changed : ['（无字段变化）'];
@@ -96,6 +103,8 @@ export function registerSettingsVersionRoutes(router: Router, workspaceRoot: str
       provider: v.prefs.model.provider,
       model: v.prefs.model.model,
       hasKey: Boolean(v.prefs.model.hasKey),
+      // 旧版本快照没有工作台偏好：用该角色的默认值兜底，不把 undefined 甩给界面
+      workbench: v.prefs.workbench ?? defaults(v.prefs.role).workbench,
     }));
     sendJson(res, 200, {
       versions,
@@ -127,6 +136,12 @@ export function registerSettingsVersionRoutes(router: Router, workspaceRoot: str
       role: viewer.role,
       // 密钥不随回滚变化：保留当前密钥状态
       model: { ...target.prefs.model, hasKey: current.model.hasKey, keyMasked: current.model.keyMasked },
+      // 老版本快照没有生图配置：用默认值兜底，并保留当前生图密钥状态
+      image: {
+        ...(target.prefs.image ?? defaults(viewer.role).image),
+        hasKey: current.image.hasKey,
+        keyMasked: current.image.keyMasked,
+      },
       updatedAt: new Date().toISOString(),
     };
     savePrefs(workspaceRoot, viewer.role, restored, viewer.userId);
@@ -145,7 +160,11 @@ export function registerSettingsVersionRoutes(router: Router, workspaceRoot: str
     });
     sendJson(res, 200, {
       prefs: loadPrefs(workspaceRoot, viewer.role, viewer.userId),
+      // 两种读法都保留：老脚本读 restored，新界面读 from / newVersion
       restored: { version: record.version, fromVersion: version, changed: record.changed },
+      from: { version: target.version, at: target.at, action: target.action, changed: target.changed },
+      changed: record.changed,
+      newVersion: record.version,
       note: '已回滚偏好；密钥不参与回滚，模型连通性请在设置页重新测试。',
     });
   });

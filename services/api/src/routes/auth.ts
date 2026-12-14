@@ -1,18 +1,42 @@
 /**
- * 认证路由：登录 / 登出 / 当前身份 / 本人在线会话。
- * 只有一个匿名入口（login）；logout 幂等（票据过期也返回 200 并清 Cookie）；
- * 不提供账号枚举接口——登录页的演示账号写在前端常量里，服务端不吐账号清单。
+ * 认证路由：登录 / 注册 / 游客试用 / 登出 / 当前身份 / 本人在线会话。
+ * 匿名入口有三个：login（口令）、register（自助注册）、guest（游客试用）。
+ * 口径：
+ *  - 登录失败统一措辞，不区分「账号不存在」与「口令错误」；注册的「账号已占用」是例外（否则用户无法自救）。
+ *  - 游客会话只在内存里，登出即销毁，同时清掉试用沙箱目录（数据本来就不入库）。
+ *  - 本机试点默认开放注册；SUPEREDU_AUTH_REGISTER=off 关闭，部署前必须确认。
  */
 import type { Router } from '../http/router.ts';
 import { asString, readBody, sendJson } from '../http/respond.ts';
 import { clearSessionCookie, sessionCookie } from '../http/identity.ts';
+import { secureOf } from '../http/tls.ts';
 import type { AuthService } from '../auth/service.ts';
 import type { AuditStore } from '../audit/store.ts';
+import type { UserRole } from '../../../../packages/sdk/src/index.ts';
+import {
+  ACCOUNT_RE, PASSWORD_MAX, PASSWORD_MIN, REGISTERABLE_ROLES,
+  createRegisterLimiter, orgForRole, registerEnabled, validateRegistration,
+} from '../auth/register.ts';
 
 /** 登录失败统一措辞：不区分「账号不存在」与「口令错误」 */
 const BAD_CREDENTIALS = '账号或口令不正确';
 
-export function registerAuthRoutes(router: Router, auth: AuthService, audit: AuditStore): void {
+export interface AuthRouteOptions {
+  env?: Record<string, string | undefined>;
+  /** 游客会话结束（登出）时回调：清试用沙箱 */
+  onGuestEnd?: (trialId: string) => void;
+}
+
+function clientIp(headers: Record<string, unknown>, fallback: string): string {
+  const raw = headers['x-forwarded-for'];
+  const text = Array.isArray(raw) ? String(raw[0]) : String(raw ?? '');
+  return (text.split(',')[0] || fallback).trim();
+}
+
+export function registerAuthRoutes(router: Router, auth: AuthService, audit: AuditStore, opts: AuthRouteOptions = {}): void {
+  const registerOpen = registerEnabled(opts.env ?? {});
+  const limiter = createRegisterLimiter();
+
   router.post('/api/v1/auth/login', async ({ req, res }) => {
     let body: Record<string, unknown>;
     try {
@@ -54,7 +78,7 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
       sendJson(res, 401, { error: 'invalid_credentials', message: BAD_CREDENTIALS });
       return;
     }
-    res.setHeader('Set-Cookie', sessionCookie(outcome.token, outcome.expiresAt));
+    res.setHeader('Set-Cookie', sessionCookie(outcome.token, outcome.expiresAt, secureOf(req)));
     audit.record({
       actor: { id: outcome.identity.userId, role: outcome.identity.role, name: outcome.identity.name },
       action: 'auth.login',
@@ -65,11 +89,108 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
     sendJson(res, 200, { user: outcome.identity, expiresAt: outcome.expiresAt });
   }, { public: true });
 
+  // 自助注册：校验 → 落库 → 直接签发会话（用户不用再手打一遍口令）
+  router.post('/api/v1/auth/register', async ({ req, res }) => {
+    if (!registerOpen) {
+      sendJson(res, 403, { error: 'register_closed', message: '本机未开放自助注册，请联系管理员开通账号' });
+      return;
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = await readBody(req);
+    } catch (err) {
+      sendJson(res, 400, { error: 'bad_request', message: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    const ip = clientIp(req.headers as Record<string, unknown>, String(req.socket.remoteAddress ?? 'local'));
+    const gate = limiter.hit(ip);
+    if (!gate.allowed) {
+      sendJson(res, 429, { error: 'too_many_registrations', message: '注册过于频繁，请稍后再试', retryAfter: gate.retryAfter });
+      return;
+    }
+    const checked = validateRegistration({
+      account: asString(body.account),
+      password: asString(body.password),
+      name: asString(body.name),
+      role: asString(body.role, 'student'),
+    });
+    if (!checked.ok) {
+      sendJson(res, 400, { error: checked.error, message: checked.message });
+      return;
+    }
+    const ua = String(req.headers['user-agent'] ?? '').slice(0, 120);
+    const org = orgForRole(checked.role);
+    const outcome = auth.createAccount({
+      account: checked.account, password: checked.password, name: checked.name,
+      role: checked.role, orgId: org.orgId, orgName: org.orgName, userAgent: ua,
+    });
+    if (!outcome.ok) {
+      audit.record({
+        actor: { id: 'anonymous', role: 'anonymous', name: checked.account },
+        action: 'auth.register', target: checked.account, outcome: 'denied',
+        detail: { reason: outcome.reason },
+      });
+      sendJson(res, 409, { error: 'account_taken', message: '该账号已被占用，换一个试试' });
+      return;
+    }
+    res.setHeader('Set-Cookie', sessionCookie(outcome.token, outcome.expiresAt, secureOf(req)));
+    audit.record({
+      actor: { id: outcome.identity.userId, role: outcome.identity.role, name: outcome.identity.name },
+      action: 'auth.register', target: outcome.identity.account, outcome: 'ok',
+      detail: { role: checked.role, orgName: org.orgName, expiresAt: outcome.expiresAt },
+    });
+    sendJson(res, 201, { user: outcome.identity, expiresAt: outcome.expiresAt });
+  }, { public: true });
+
+  // 游客快速查看：不校验口令、不建正式账号，只发一个 2 小时内存会话 + 独立试用沙箱
+  router.post('/api/v1/auth/guest', async ({ req, res }) => {
+    let body: Record<string, unknown> = {};
+    try {
+      body = await readBody(req);
+    } catch {
+      body = {};
+    }
+    const wanted = asString(body.role, 'teacher');
+    if (wanted !== 'teacher' && wanted !== 'student') {
+      // 不静默降级：想要管理端身份就该被明确拒绝，而不是悄悄变成教师去逛一圈
+      sendJson(res, 400, { error: 'bad_role', message: '游客入口只支持教师或学生身份' });
+      return;
+    }
+    const role: UserRole = wanted;
+    const ua = String(req.headers['user-agent'] ?? '').slice(0, 120);
+    const outcome = auth.guestLogin({ role, userAgent: ua });
+    if (!outcome.ok) {
+      sendJson(res, 500, { error: 'guest_unavailable', message: '游客会话签发失败，请稍后再试' });
+      return;
+    }
+    res.setHeader('Set-Cookie', sessionCookie(outcome.token, outcome.expiresAt, secureOf(req)));
+    audit.record({
+      actor: { id: outcome.identity.userId, role: outcome.identity.role, name: outcome.identity.name },
+      action: 'auth.guest', target: outcome.identity.account, outcome: 'ok',
+      detail: { trialId: outcome.identity.trialId, expiresAt: outcome.expiresAt, userAgent: ua, persisted: false },
+    });
+    sendJson(res, 201, { user: outcome.identity, expiresAt: outcome.expiresAt, trial: true });
+  }, { public: true });
+
+  // 注册口径对外可见：前端提示与后端校验读同一份常量，避免「页面说 4 位、后端要 8 位」
+  router.get('/api/v1/auth/policy', ({ res }) => {
+    sendJson(res, 200, {
+      registerOpen,
+      roles: REGISTERABLE_ROLES,
+      accountPattern: ACCOUNT_RE.source,
+      passwordMin: PASSWORD_MIN,
+      passwordMax: PASSWORD_MAX,
+      guestAvailable: true,
+      note: '游客试用可写，但只落在试用沙箱，不写入正式库；登出即销毁。',
+    });
+  }, { public: true });
+
   // 登出幂等：票据已过期或本来就没有，也返回 200，避免前端卡在「登出失败」状态
-  router.post('/api/v1/auth/logout', ({ res, token }) => {
-    const revoked = auth.logout(token);
-    res.setHeader('Set-Cookie', clearSessionCookie());
-    sendJson(res, 200, { ok: true, revoked });
+  router.post('/api/v1/auth/logout', ({ req, res, token }) => {
+    const result = auth.logout(token);
+    if (result.trialId) opts.onGuestEnd?.(result.trialId);
+    res.setHeader('Set-Cookie', clearSessionCookie(secureOf(req)));
+    sendJson(res, 200, { ok: true, revoked: result.revoked, trialCleared: Boolean(result.trialId) });
   }, { public: true });
 
   router.get('/api/v1/auth/me', ({ res, identity }) => {
@@ -85,6 +206,14 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
       sendJson(res, 401, { error: 'unauthenticated', message: '请先登录' });
       return;
     }
+    if (identity.guest) {
+      // 游客会话不落库，也就没有「其他设备上的会话」可列
+      sendJson(res, 200, {
+        items: [{ createdAt: Date.now(), expiresAt: Date.now(), lastSeenAt: Date.now(), userAgent: 'guest-trial', current: true }],
+        note: '游客试用会话不落库，只保留当前这一个',
+      });
+      return;
+    }
     sendJson(res, 200, { items: auth.sessionsOf(identity.userId, token) });
   });
 
@@ -93,10 +222,17 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
       sendJson(res, 401, { error: 'unauthenticated', message: '请先登录' });
       return;
     }
+    if (identity.guest) {
+      const result = auth.logout(token);
+      if (result.trialId) opts.onGuestEnd?.(result.trialId);
+      res.setHeader('Set-Cookie', clearSessionCookie(secureOf(req)));
+      sendJson(res, 200, { ok: true, revoked: result.revoked ? 1 : 0, keepCurrent: false });
+      return;
+    }
     const body = await readBody(req).catch(() => ({} as Record<string, unknown>));
     const keepCurrent = body.keepCurrent !== false;
     const revoked = auth.revokeAll(identity.userId, keepCurrent ? token : undefined);
-    if (!keepCurrent) res.setHeader('Set-Cookie', clearSessionCookie());
+    if (!keepCurrent) res.setHeader('Set-Cookie', clearSessionCookie(secureOf(req)));
     audit.record({
       actor: { id: identity.userId, role: identity.role, name: identity.name },
       action: 'auth.logoutAll',

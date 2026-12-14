@@ -18,14 +18,14 @@ export function readSessionToken(req: IncomingMessage): string {
   return '';
 }
 
-export function sessionCookie(token: string, expiresAt: number): string {
+export function sessionCookie(token: string, expiresAt: number, secure = false): string {
   const maxAge = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
   return SESSION_COOKIE + '=' + encodeURIComponent(token)
-    + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge;
+    + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (secure ? '; Secure' : '');
 }
 
-export function clearSessionCookie(): string {
-  return SESSION_COOKIE + '=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0';
+export function clearSessionCookie(secure = false): string {
+  return SESSION_COOKIE + '=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + (secure ? '; Secure' : '');
 }
 
 export interface Scope {

@@ -2,6 +2,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { sendJson } from './respond.ts';
 import { clearSessionCookie, readSessionToken } from './identity.ts';
+import { rejectIfReadOnly } from './readonly.ts';
+import { rejectIfGuestPersist } from './guest.ts';
 import type { AuthService, Identity } from '../auth/service.ts';
 import type { UserRole } from '../../../../packages/sdk/src/index.ts';
 
@@ -28,6 +30,8 @@ export interface RoutePolicy {
 export interface Router {
   get(path: string, handler: Handler, policy?: RoutePolicy): void;
   post(path: string, handler: Handler, policy?: RoutePolicy): void;
+  /** 局部更新（如课时发布开关）。守卫按「非 GET/HEAD/OPTIONS 即写」判定，只读账号与游客一律被挡 */
+  patch(path: string, handler: Handler, policy?: RoutePolicy): void;
   handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
   routes(): string[];
 }
@@ -38,7 +42,7 @@ export function createRouter(auth?: AuthService): Router {
     table.push({ method, parts: path.split('/').filter(Boolean), handler, policy });
   };
 
-  function guard(res: ServerResponse, identity: Identity | null, policy: RoutePolicy): boolean {
+  function guard(res: ServerResponse, identity: Identity | null, policy: RoutePolicy, method: string, pathname: string): boolean {
     if (policy.public) return true;
     if (!identity) {
       res.setHeader('Set-Cookie', clearSessionCookie());
@@ -53,12 +57,17 @@ export function createRouter(auth?: AuthService): Router {
       });
       return false;
     }
+    // 只读账号（游客）：规则本身在 http/readonly.ts，这里只留一个调用点
+    if (rejectIfReadOnly(res, identity, method, pathname)) return false;
+    // 游客试用：可写但只在试用沙箱内，正式库写入在这里按白名单拦下
+    if (rejectIfGuestPersist(res, identity, method, pathname)) return false;
     return true;
   }
 
   return {
     get: (path, handler, policy) => add('GET', path, handler, policy),
     post: (path, handler, policy) => add('POST', path, handler, policy),
+    patch: (path, handler, policy) => add('PATCH', path, handler, policy),
     routes: () => table.map((r) => r.method + ' /' + r.parts.join('/')),
     async handle(req, res) {
       const url = new URL(req.url ?? '/', 'http://localhost');
@@ -77,7 +86,7 @@ export function createRouter(auth?: AuthService): Router {
         const token = auth ? readSessionToken(req) : '';
         const resolved = auth ? auth.resolve(token) : null;
         const identity = resolved?.identity ?? null;
-        if (!guard(res, identity, route.policy)) return true;
+        if (!guard(res, identity, route.policy, req.method ?? 'GET', url.pathname)) return true;
         if (resolved) res.setHeader('X-SuperEdu-User', resolved.identity.userId);
         await route.handler({ req, res, params, query: url.searchParams, url, identity, token });
         return true;

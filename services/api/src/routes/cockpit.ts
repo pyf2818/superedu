@@ -1,7 +1,7 @@
-/** 驾驶舱路由（M7）：演示清单 → 人工确认 → 执行决定；通道未接入时只留痕、如实报告 */
+/** 驾驶舱路由（M7）：演示清单 → 人工确认 → 执行决定；通道未接入时只留痕、如实报告
+ *  能力不按角色切：每个 Agent 的内核相同，安全靠风险级与人工确认（L3 必须问），不靠「哪个角色没有这个工具」 */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ServerResponse } from 'node:http';
 import type { Platform, SandboxMode, UserRole } from '../../../../packages/sdk/src/index.ts';
 import type { Runtime, TaskInput } from '../../../../agent-runtime/src/index.ts';
 import { computerWhitelist } from '../../../../agent-runtime/src/index.ts';
@@ -9,20 +9,13 @@ import type { Router } from '../http/router.ts';
 import { asString, readBody, sendJson } from '../http/respond.ts';
 import type { AuditStore } from '../audit/store.ts';
 
-/** 驾驶舱面向教师/管理/审计；学生端不提供桌面操控能力，一律 403。
- * 角色来自会话，请求里带的 role/userId/userName 一律不作为身份依据 */
+/** 角色来自会话，请求里带的 role/userId/userName 一律不作为身份依据 */
 function sessionRole(identity: { role: UserRole; userId: string; name: string } | null): UserRole {
   return identity?.role ?? 'student';
 }
 
-function denyIfStudent(res: ServerResponse, role: UserRole): boolean {
-  if (role !== 'student') return false;
-  sendJson(res, 403, { error: 'forbidden', message: '电脑控制仅对教师/管理/审计角色开放' });
-  return true;
-}
-
 /** 读类接口的策略声明：把「学生 403」下沉到路由层统一判定，避免每个 handler 各自记得检查 */
-const COCKPIT_READ: { roles: UserRole[] } = { roles: ['teacher', 'org_admin', 'auditor'] };
+const COCKPIT_READ: { roles: UserRole[] } = { roles: ['teacher', 'student', 'org_admin', 'auditor'] };
 
 interface PlanSummary { file: string; goal: string; steps: number; approvals: number; at: number }
 
@@ -99,7 +92,6 @@ export function registerCockpitRoutes(router: Router, runtime: Runtime, audit: A
     }
     const goal = asString(reqBody.goal).trim();
     const role = sessionRole(identity);
-    if (denyIfStudent(res, role)) return;
     if (!goal) { sendJson(res, 400, { error: 'goal_required', message: '缺少操作目标 goal' }); return; }
     const platform: Platform = 'office';
     const sandbox: SandboxMode = 'workspace-write';
@@ -144,7 +136,6 @@ export function registerCockpitRoutes(router: Router, runtime: Runtime, audit: A
     const planFile = asString(reqBody.planFile);
     const decision = asString(reqBody.decision, 'reject');
     const role = sessionRole(identity);
-    if (denyIfStudent(res, role)) return;
     if (decision !== 'approve' && decision !== 'reject') {
       sendJson(res, 400, { error: 'bad_decision', message: 'decision 只能是 approve 或 reject' });
       return;

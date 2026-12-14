@@ -2,9 +2,11 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import type { Router } from '../http/router.ts';
+import type { Identity } from '../auth/service.ts';
 import { sendBinary, sendJson, sendText, asString, readBody } from '../http/respond.ts';
 import { groupVersions, isTextArtifact, lineDiff, readArtifact } from '../artifacts/versions.ts';
-import { convertText, detectKind, exportableFormats, OFFICE_FORMATS, type OfficeFormat } from '../../../../agent-runtime/src/index.ts';
+/** 交付文件名与可导出格式都由渲染入口决定，路由不再自己判断扩展名 */
+import { exportArtifact, exportTargetsOf, type OfficeFormat } from '../../../render/src/index.ts';
 
 interface ArtifactItem { name: string; size: number; updatedAt: number; type: string; url: string; exportable: OfficeFormat[] }
 
@@ -23,11 +25,15 @@ const CONTENT_TYPES: Record<string, string> = {
 const BINARY_EXT = new Set(['.pdf', '.docx', '.xlsx', '.pptx']);
 const SANDBOX_CSP = "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:";
 
-export function registerArtifactRoutes(router: Router, workspaceRoot: string): void {
-  const dir = join(workspaceRoot, 'artifacts');
+export type WorkspacePicker = (identity: Identity | null) => string;
+
+export function registerArtifactRoutes(router: Router, rootFor: WorkspacePicker): void {
+  // 目录按调用者解析：游客的产物落在试用沙箱，正式账号落在主工作区，二者不互相看见
+  const dirOf = (identity: Identity | null): string => join(rootFor(identity), 'artifacts');
 
   // 版本分组：同一基名的多次产出放在一起，供「产物版本对比」选择
-  router.get('/api/v1/artifacts/versions', ({ res, query }) => {
+  router.get('/api/v1/artifacts/versions', ({ res, query, identity }) => {
+    const dir = dirOf(identity);
     const base = asString(query.get('base') ?? '').trim();
     const groups = groupVersions(dir);
     if (base) {
@@ -43,7 +49,8 @@ export function registerArtifactRoutes(router: Router, workspaceRoot: string): v
   });
 
   // 版本对比：只允许文本类产物，超大文件如实拒绝而不是截断后假装对比
-  router.get('/api/v1/artifacts/diff', ({ res, query }) => {
+  router.get('/api/v1/artifacts/diff', ({ res, query, identity }) => {
+    const dir = dirOf(identity);
     const a = basename(asString(query.get('a') ?? ''));
     const b = basename(asString(query.get('b') ?? ''));
     if (!a || !b) {
@@ -78,7 +85,8 @@ export function registerArtifactRoutes(router: Router, workspaceRoot: string): v
     });
   });
 
-  router.get('/api/v1/artifacts', ({ res }) => {
+  router.get('/api/v1/artifacts', ({ res, identity }) => {
+    const dir = dirOf(identity);
     let names: string[] = [];
     try {
       names = readdirSync(dir).filter((name) => statSync(join(dir, name)).isFile());
@@ -94,7 +102,7 @@ export function registerArtifactRoutes(router: Router, workspaceRoot: string): v
         updatedAt: stat.mtimeMs,
         type: ext.replace('.', '') || 'bin',
         url: '/api/v1/artifacts/' + encodeURIComponent(name) + '/raw',
-        exportable: exportableFormats(detectKind(name)),
+        exportable: exportTargetsOf(name),
       };
     });
     sendJson(res, 200, { items: items.sort((a, b) => b.updatedAt - a.updatedAt), count: items.length, downloadable: [...BINARY_EXT] });
@@ -102,7 +110,9 @@ export function registerArtifactRoutes(router: Router, workspaceRoot: string): v
 
   // 文档格式导出：教案 .md → PDF/Word、课件 .html → PDF、表格 → Excel。
   // 与 Agent 侧 office.export 共用同一份转换实现，避免两条链路行为不一致。
-  router.post('/api/v1/artifacts/export', async ({ res, req }) => {
+  router.post('/api/v1/artifacts/export', async ({ res, req, identity }) => {
+    const dir = dirOf(identity);
+    const workRoot = rootFor(identity);
     let body: Record<string, unknown> = {};
     try {
       body = await readBody(req, 1024 * 1024);
@@ -116,38 +126,36 @@ export function registerArtifactRoutes(router: Router, workspaceRoot: string): v
       sendJson(res, 400, { error: 'params_required', message: '需要 source（产物文件名）与 format（docx/pdf/pptx/xlsx）' });
       return;
     }
-    if (!OFFICE_FORMATS.includes(format as OfficeFormat)) {
-      sendJson(res, 400, { error: 'bad_format', message: '不支持的格式：' + format + '（可用 ' + OFFICE_FORMATS.join('/') + '）' });
-      return;
-    }
     const abs = join(dir, source);
-    if (!existsSync(abs) || !statSync(abs).isFile()) {
+    // 源表常常在 uploads/：导出时允许从上传目录取源，避免用户先手工搬文件
+    const fallback = join(rootFor(identity), 'uploads', source);
+    const resolved = existsSync(abs) && statSync(abs).isFile() ? abs
+      : existsSync(fallback) && statSync(fallback).isFile() ? fallback : '';
+    if (!resolved) {
       sendJson(res, 404, { error: 'not_found', message: '产物里没有这个文件：' + source });
       return;
     }
-    const kind = detectKind(source);
-    const allowed = exportableFormats(kind);
-    if (!allowed.includes(format as OfficeFormat)) {
-      sendJson(res, 400, {
-        error: 'unsupported_convert',
-        message: '「' + kind + '」源文件只能导出为：' + (allowed.join('/') || '（不支持导出）'),
-        exportable: allowed,
-      });
-      return;
-    }
-    const title = asString(body.title).trim() || basename(source, extname(source));
     let outcome;
     try {
-      outcome = await convertText({ text: readFileSync(abs, 'utf8'), name: abs, format: format as OfficeFormat, title, workDir: workspaceRoot });
+      outcome = await exportArtifact({
+        source,
+        text: readFileSync(resolved, 'utf8'),
+        format,
+        title: asString(body.title).trim(),
+        workDir: workRoot,
+      });
     } catch (err) {
       sendJson(res, 500, { error: 'export_failed', message: '导出异常：' + (err instanceof Error ? err.message : String(err)) });
       return;
     }
     if (!outcome.ok) {
-      sendJson(res, 502, { error: 'export_failed', message: outcome.note, source, format });
+      // 400 = 请求与源文件类型不匹配（可以改），502 = 转换链本身失败（如无浏览器出 PDF）
+      sendJson(res, outcome.code === 'export_failed' ? 502 : 400, {
+        error: outcome.code, message: outcome.note, exportable: outcome.allowed, source, format,
+      });
       return;
     }
-    const fileName = basename(source, extname(source)) + '.' + format;
+    const fileName = outcome.fileName;
     writeFileSync(join(dir, fileName), outcome.bytes);
     const stat = statSync(join(dir, fileName));
     sendJson(res, 200, {
@@ -159,11 +167,12 @@ export function registerArtifactRoutes(router: Router, workspaceRoot: string): v
         url: '/api/v1/artifacts/' + encodeURIComponent(fileName) + '/raw',
         exportable: [],
       },
-      source, format, note: outcome.note, bytes: outcome.bytes.length,
+      source, format, note: outcome.note, bytes: outcome.bytes.length, rows: outcome.rows, cols: outcome.cols,
     });
   });
 
-  router.get('/api/v1/artifacts/:name/raw', ({ res, params }) => {
+  router.get('/api/v1/artifacts/:name/raw', ({ res, params, identity }) => {
+    const dir = dirOf(identity);
     const safe = basename(params.name ?? '');
     const abs = join(dir, safe);
     if (!safe || !existsSync(abs)) {

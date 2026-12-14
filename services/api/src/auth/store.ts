@@ -17,6 +17,8 @@ export interface StoredUser {
   salt: string;
   hash: string;
   status: UserStatus;
+  /** 只读账号：登录后可浏览，写操作由统一入口拒绝 */
+  readOnly?: boolean;
   failedAttempts: number;
   lockedUntil: number;
   updatedAt: number;
@@ -58,6 +60,7 @@ function seedState(): AuthState {
         salt,
         hash,
         status: 'active' as UserStatus,
+        readOnly: u.readOnly === true,
         failedAttempts: 0,
         lockedUntil: 0,
         updatedAt: now,
@@ -86,12 +89,17 @@ export function createAuthStore(file: string): AuthStore {
   const state = load(file);
   // 账号目录随版本扩容时补齐缺失账号（不动既有口令与锁定状态），与题库 mergeSeedContent 同一套思路
   for (const seed of SEED_USERS) {
-    if (state.users.some((u) => u.id === seed.id)) continue;
+    const existing = state.users.find((u) => u.id === seed.id);
+    // 只读标记以种子为准：老 auth.json 里的游客账号也要被收成只读，不能因为"已存在"就漏掉
+    if (existing) {
+      existing.readOnly = seed.readOnly === true;
+      continue;
+    }
     const { salt, hash } = seed.credential;
     state.users.push({
       id: seed.id, account: seed.account, name: seed.name, role: seed.role,
       orgId: seed.orgId, orgName: seed.orgName, salt, hash,
-      status: 'active', failedAttempts: 0, lockedUntil: 0, updatedAt: Date.now(),
+      status: 'active', readOnly: seed.readOnly === true, failedAttempts: 0, lockedUntil: 0, updatedAt: Date.now(),
     });
   }
   return {

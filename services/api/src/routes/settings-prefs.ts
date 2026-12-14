@@ -5,7 +5,7 @@ import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { sendJson } from '../http/respond.ts';
 import { sideOf } from '../http/identity.ts';
-import type { ModelPref, ModelStatus, UserPrefs } from '../../../../packages/sdk/src/index.ts';
+import type { ImageModelPref, ModelPref, ModelStatus, UserPrefs } from '../../../../packages/sdk/src/index.ts';
 
 export type Role = 'teacher' | 'student';
 
@@ -23,7 +23,12 @@ export function defaults(role: Role): UserPrefs {
     role,
     theme: 'system',
     locale: 'zh-CN',
-    model: { provider: 'offline-script', model: 'superedu-offline-script', baseUrl: '', hasKey: false, kind: 'remote' },
+    // 默认什么都不配：产品不自带模型，配置由使用者在设置页填
+    model: { provider: 'openai-compat', model: '', baseUrl: '', hasKey: false, kind: 'remote' },
+    // 生图模型默认关闭：没配就不让 agent 假装能出图
+    image: { enabled: false, provider: 'openai-images', model: '', baseUrl: '', size: '1024x1024', hasKey: false },
+    // 工作台默认形态：打开先到首页、新任务可写工作区、会话列表 10 条、产物自动打开
+    workbench: { startPage: 'home', defaultSandbox: 'workspace-write', sessionListSize: 10, compactSidebar: false, autoOpenArtifact: true },
     notifications: { taskDone: true, approvalNeeded: true, plazaReply: true, competitionDeadline: true },
     privacy: { plazaPublishPublic: true, kbPublicRead: true, sendDiagnostics: false },
     updatedAt: new Date().toISOString(),
@@ -62,27 +67,76 @@ export function loadPrefs(root: string, role: Role, userId = USER_IDS[role]): Us
     ...raw,
     role,
     model: { ...base.model, ...(raw.model ?? {}) },
+    image: { ...base.image, ...(raw.image ?? {}) },
+    workbench: { ...base.workbench, ...(raw.workbench ?? {}) },
     notifications: { ...base.notifications, ...(raw.notifications ?? {}) },
     privacy: { ...base.privacy, ...(raw.privacy ?? {}) },
   };
   const key = readSecrets(root)[userId];
   merged.model.hasKey = Boolean(key);
   if (key) merged.model.keyMasked = mask(key);
+  const imageKey = readSecrets(root)[imageSecretKey(userId)];
+  merged.image = { ...merged.image, hasKey: Boolean(imageKey) };
+  if (imageKey) merged.image.keyMasked = mask(imageKey);
   return merged;
 }
 
+/** 生图密钥的存储键：与对话密钥并存于同一份 secrets 文件，但键名区分，回滚互不影响 */
+export function imageSecretKey(userId: string): string {
+  return userId + ':image';
+}
+
 export function savePrefs(root: string, role: Role, prefs: UserPrefs, userId = USER_IDS[role]): void {
-  const hasKey = Boolean(readSecrets(root)[userId]);
-  const payload = { ...prefs, role, model: { ...prefs.model, hasKey }, updatedAt: new Date().toISOString() };
+  const secrets = readSecrets(root);
+  const hasKey = Boolean(secrets[userId]);
+  const imageHasKey = Boolean(secrets[imageSecretKey(userId)]);
+  const payload = {
+    ...prefs,
+    role,
+    model: { ...prefs.model, hasKey },
+    image: { ...prefs.image, hasKey: imageHasKey },
+    updatedAt: new Date().toISOString(),
+  };
   writeFileSync(join(prefsDir(root), userId + '.json'), JSON.stringify(payload, null, 2), 'utf8');
+}
+
+/** 生图接入方式白名单：只认这四类，避免存进一个跑不起来的名字 */
+export function pickImageProvider(value: string): ImageModelPref['provider'] {
+  return value === 'dashscope' || value === 'comfyui' || value === 'sd-webui' ? value : 'openai-images';
+}
+
+/** 出图尺寸只接受 WxH 且两边为 64 的倍数、边长 ≤ 2048，防止写个离谱值把服务打挂 */
+export function pickImageSize(value: string): string {
+  const match = /^(\d{2,4})x(\d{2,4})$/i.exec((value ?? '').trim());
+  if (!match) return '1024x1024';
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  const ok = (n: number) => n >= 256 && n <= 2048 && n % 64 === 0;
+  return ok(width) && ok(height) ? width + 'x' + height : '1024x1024';
 }
 
 export function pickTheme(value: string): UserPrefs['theme'] {
   return value === 'light' || value === 'dark' || value === 'system' ? value : 'system';
 }
 
+export function pickStartPage(value: string): UserPrefs['workbench']['startPage'] {
+  return value === 'teaching' || value === 'office' || value === 'competition' ? value : 'home';
+}
+
+export function pickSandbox(value: string): UserPrefs['workbench']['defaultSandbox'] {
+  return value === 'read-only' ? 'read-only' : 'workspace-write';
+}
+
+/** 会话列表长度只在 5/10/20 三档里取：不做任意整数，避免侧栏被一个手滑的数字撑爆 */
+export function pickSessionSize(value: number): number {
+  const allowed = [5, 10, 20];
+  if (!Number.isFinite(value)) return 10;
+  return allowed.reduce((best, item) => (Math.abs(item - value) < Math.abs(best - value) ? item : best), 10);
+}
+
 export function pickProvider(value: string): ModelPref['provider'] {
-  return value === 'openai-compat' || value === 'ollama' || value === 'custom' ? value : 'offline-script';
+  // 旧的 offline-script（脚本模型）已下线：历史偏好按「OpenAI 兼容」处理，让人去填真实地址
+  return value === 'ollama' || value === 'custom' ? value : 'openai-compat';
 }
 
 /** 设置页的「我」：userId 与会话绑定，role 只用于界面形态（学生/教师两套） */
@@ -103,10 +157,10 @@ export function buildStatus(
   profileApplied: () => boolean,
 ): ModelStatus {
   const model = loadPrefs(workspaceRoot, role, userId).model;
-  const savedProfile = model.provider !== 'offline-script' && model.baseUrl.length > 0;
+  const savedProfile = model.baseUrl.length > 0;
   const applied = profileApplied();
   const hint = !savedProfile
-    ? '尚未保存外部模型配置，当前使用离线脚本模型：只验证流程，不产生教学结论。'
+    ? '尚未保存模型配置：产品不自带内置模型，配好模型名与接口地址并重启后端服务后才能执行任务。'
     : applied
       ? '当前生效模型来自工作区保存的配置或环境变量。'
       : '保存的配置尚未生效：重启后端服务（npm run dev:api）后由启动流程读取并注入。';

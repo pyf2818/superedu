@@ -3,11 +3,15 @@ import type { Platform, SandboxMode } from '../../../../packages/sdk/src/index.t
 import type { Runtime, TaskInput, TaskSnapshot } from '../../../../agent-runtime/src/index.ts';
 import { detectIntent } from '../intent.ts';
 import type { Router } from '../http/router.ts';
+import type { Identity } from '../auth/service.ts';
 import { asString, asStringArray, readBody, sendJson, sseComment, sseHead, sseSend } from '../http/respond.ts';
 import { scopedOrReject } from '../http/identity.ts';
 import type { KnowledgeService } from '../kb/service.ts';
 import type { AuditStore } from '../audit/store.ts';
 import { buildReplay } from '../study/replay.ts';
+
+/** 任务跑在哪个 Runtime：正式账号用主运行时，游客用试用沙箱运行时（身份里带 trialId） */
+export type RuntimePicker = (identity: Identity | null) => Runtime;
 
 function asPlatform(value: string): Platform {
   return value === 'office' || value === 'competition' || value === 'study' ? value : 'teaching';
@@ -18,13 +22,19 @@ function asSandbox(value: string): SandboxMode {
   return 'workspace-write';
 }
 
-export function registerTaskRoutes(router: Router, runtime: Runtime, kb: KnowledgeService, audit: AuditStore): void {
-  router.get('/api/v1/tasks', ({ res }) => {
-    sendJson(res, 200, { items: runtime.list().slice(0, 50) });
+export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb: KnowledgeService, audit: AuditStore): void {
+  router.get('/api/v1/tasks', ({ res, query, identity }) => {
+    const items = runtimeFor(identity).list();
+    const status = query.get('status') ?? '';
+    const filtered = status ? items.filter((item) => item.status === status) : items;
+    // running 是「后台还在跑」的计数：界面据此显示后台任务徽标，而不是自己算状态
+    const background = items.filter((item) => item.status === 'running' || item.status === 'created' || item.status === 'awaiting_approval').length;
+    sendJson(res, 200, { items: filtered.slice(0, 50), background, trial: Boolean(identity?.guest) });
   });
 
   // 任务回放：帧来自落盘日志，服务重启后仍可回放（读不到时如实说明来源）
-  router.get('/api/v1/tasks/:id/replay', ({ res, params }) => {
+  router.get('/api/v1/tasks/:id/replay', ({ res, params, identity }) => {
+    const runtime = runtimeFor(identity);
     const taskId = params.id ?? '';
     if (!runtime.get(taskId)) {
       sendJson(res, 404, { error: 'not_found', message: '任务不存在' });
@@ -45,6 +55,18 @@ export function registerTaskRoutes(router: Router, runtime: Runtime, kb: Knowled
     const prompt = asString(body.prompt).trim();
     if (!prompt) {
       sendJson(res, 400, { error: 'prompt_required', message: '缺少 prompt 字段' });
+      return;
+    }
+    const runtime = runtimeFor(identity);
+    // 模型没就绪就不接任务：宁可当场说清楚，也不跑一条注定靠编的链路
+    const modelState = runtime.modelState();
+    if (!modelState.ready) {
+      sendJson(res, 409, {
+        error: 'model_required',
+        message: '当前没有可用模型，任务未受理',
+        hint: modelState.hint,
+        model: modelState.label,
+      });
       return;
     }
     const platform = asPlatform(asString(body.platform, 'teaching'));
@@ -75,6 +97,10 @@ export function registerTaskRoutes(router: Router, runtime: Runtime, kb: Knowled
       },
       planApprovalRequired: body.planApprovalRequired === true,
       maxSteps: typeof body.maxSteps === 'number' ? body.maxSteps : undefined,
+      multiAgent: typeof body.multiAgent === 'boolean' ? body.multiAgent : undefined,
+      reasoningEffort: body.reasoningEffort === 'low' || body.reasoningEffort === 'high' ? body.reasoningEffort : 'medium',
+      // 后台执行常开：任务提交即在服务端跑到终态，不提供"前台/后台"开关
+      background: true,
       // 表格类任务的文件来源由用户在前端选定，服务端只做存在性过滤，不让模型猜路径
       attachments: asStringArray(body.attachments).filter((f) => /^[\w\u4e00-\u9fa5.-]+\.(csv|tsv)$/i.test(f)),
     };
@@ -84,19 +110,24 @@ export function registerTaskRoutes(router: Router, runtime: Runtime, kb: Knowled
       action: 'task.submit',
       target: taskId,
       outcome: 'ok',
-      detail: { platform, intent: input.intent, kbBaseIds, sandbox, attachments: input.attachments ?? [] },
+      detail: {
+        platform, intent: input.intent, kbBaseIds, sandbox, attachments: input.attachments ?? [],
+        multiAgent: input.multiAgent, background: true,
+        ...(scope.identity.guest ? { trial: true, trialId: scope.identity.trialId } : {}),
+      },
     });
     sendJson(res, 202, {
       taskId,
       platform,
       intent: input.intent,
-      model: runtime.modelLabel(),
+      model: runtime.modelState().label,
       stream: '/api/v1/tasks/' + taskId + '/stream',
+      background: true,
     });
   });
 
-  router.get('/api/v1/tasks/:id', ({ res, params }) => {
-    const snapshot: TaskSnapshot | undefined = runtime.get(params.id ?? '');
+  router.get('/api/v1/tasks/:id', ({ res, params, identity }) => {
+    const snapshot: TaskSnapshot | undefined = runtimeFor(identity).get(params.id ?? '');
     if (!snapshot) {
       sendJson(res, 404, { error: 'not_found' });
       return;
@@ -104,8 +135,9 @@ export function registerTaskRoutes(router: Router, runtime: Runtime, kb: Knowled
     sendJson(res, 200, snapshot);
   });
 
-  router.get('/api/v1/tasks/:id/stream', ({ req, res, params, query }) => {
+  router.get('/api/v1/tasks/:id/stream', ({ req, res, params, query, identity }) => {
     const taskId = params.id ?? '';
+    const runtime = runtimeFor(identity);
     if (!runtime.get(taskId)) {
       sendJson(res, 404, { error: 'not_found' });
       return;
@@ -151,7 +183,7 @@ export function registerTaskRoutes(router: Router, runtime: Runtime, kb: Knowled
       sendJson(res, 400, { error: 'bad_decision' });
       return;
     }
-    const ok = runtime.approve(params.id ?? '', params.approvalId ?? '', decision);
+    const ok = runtimeFor(identity).approve(params.id ?? '', params.approvalId ?? '', decision);
     audit.record({
       actor: { id: identity?.userId ?? 'anonymous', role: identity?.role ?? 'anonymous', name: identity?.name ?? '' },
       action: 'task.approval',
@@ -163,7 +195,7 @@ export function registerTaskRoutes(router: Router, runtime: Runtime, kb: Knowled
   });
 
   router.post('/api/v1/tasks/:id/cancel', ({ res, params, identity }) => {
-    const ok = runtime.cancel(params.id ?? '');
+    const ok = runtimeFor(identity).cancel(params.id ?? '');
     audit.record({
       actor: { id: identity?.userId ?? 'anonymous', role: identity?.role ?? 'anonymous', name: identity?.name ?? '' },
       action: 'task.cancel',

@@ -64,6 +64,8 @@ function seed(): OrgState {
       { id: 'u-student-002', name: '小周', account: 'zhou.student', role: 'student', unitId: 'ou-class-2303', status: 'active', joinedAt: now },
       { id: 'u-org-001', name: '管理员', account: 'admin.ict', role: 'org_admin', unitId: null, status: 'active', joinedAt: now },
       { id: 'u-auditor-001', name: '审计员', account: 'auditor.ict', role: 'auditor', unitId: null, status: 'active', joinedAt: now },
+      // 游客演示账号：与 auth 目录的 guest.demo 同一条身份，归属学院级单元，便于管理员在组织页停用
+      { id: 'u-guest-001', name: '游客（演示）', account: 'guest.demo', role: 'teacher', unitId: 'ou-college-01', status: 'active', joinedAt: now },
     ],
   };
 }
@@ -94,6 +96,10 @@ function idFor(role: MemberRole): string {
 export function createOrgStore(file: string): OrgStore {
   mkdirSync(dirname(file), { recursive: true });
   const state = load(file);
+  // 组织成员随版本扩容时补齐缺失成员（不动既有成员的角色与状态），与 auth 账号目录同一思路
+  for (const member of seed().members) {
+    if (!state.members.some((m) => m.id === member.id)) state.members.push(member);
+  }
   const save = (): void => {
     writeFileSync(file, JSON.stringify(state, null, 2), 'utf8');
   };

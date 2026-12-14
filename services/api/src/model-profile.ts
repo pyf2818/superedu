@@ -25,7 +25,7 @@ export function loadSavedModelEnv(workspaceRoot: string): Record<string, string>
   const student = readJson<{ model?: SavedModelProfile }>(join(dir, 'u-student-001.json'));
   const prefs = teacher ?? student;
   const model = prefs?.model;
-  if (!model || model.provider === 'offline-script') return env;
+  if (!model) return env;
 
   if (model.baseUrl) env.SUPEREDU_MODEL_BASE_URL = model.baseUrl;
   if (model.model) env.SUPEREDU_MODEL_NAME = model.model;
@@ -34,6 +34,17 @@ export function loadSavedModelEnv(workspaceRoot: string): Record<string, string>
   const secrets = readJson<Record<string, string>>(join(dir, 'secrets.json'));
   const key = secrets?.['u-teacher-001'] ?? secrets?.['u-student-001'];
   if (key) env.SUPEREDU_MODEL_API_KEY = key;
+
+  // 生图模型单独一组变量：没配置就什么都不注入，工具会明确报「未配置」而不是乱调接口
+  const image = (prefs as { image?: { enabled?: boolean; provider?: string; model?: string; baseUrl?: string; size?: string } }).image;
+  if (image?.enabled && image.baseUrl) {
+    env.SUPEREDU_IMAGE_BASE_URL = image.baseUrl;
+    if (image.model) env.SUPEREDU_IMAGE_MODEL = image.model;
+    if (image.provider) env.SUPEREDU_IMAGE_PROVIDER = image.provider;
+    if (image.size) env.SUPEREDU_IMAGE_SIZE = image.size;
+    const imageKey = secrets?.['u-teacher-001:image'] ?? secrets?.['u-student-001:image'];
+    if (imageKey) env.SUPEREDU_IMAGE_API_KEY = imageKey;
+  }
   return env;
 }
 

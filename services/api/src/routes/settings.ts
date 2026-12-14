@@ -5,14 +5,12 @@ import { asString, readBody, sendJson } from '../http/respond.ts';
 import { scopedOrReject } from '../http/identity.ts';
 import type { ModelPref, ModelTestResult, UserPrefs } from '../../../../packages/sdk/src/index.ts';
 import type { AuditStore } from '../audit/store.ts';
-import { buildStatus, loadPrefs, pickProvider, pickTheme, readSecrets, savePrefs, viewerOf, writeSecrets, type Role } from './settings-prefs.ts';
+import { buildStatus, loadPrefs, pickProvider, pickSandbox, pickSessionSize, pickStartPage, pickTheme, readSecrets, savePrefs, viewerOf, writeSecrets, type Role } from './settings-prefs.ts';
 import { appendVersion, diffPrefs } from './settings-history.ts';
+import { mergeImagePatch, registerImageSettingsRoutes } from './settings-image.ts';
 
 /** 真测：配置不齐就明确 skipped，绝不假装连通；失败把原因原样带回 */
 async function probeModel(model: ModelPref, key?: string): Promise<ModelTestResult> {
-  if (model.provider === 'offline-script') {
-    return { status: 'skipped', detail: '当前为离线脚本模型（未配置外部模型），不做连通性测试：它只验证流程，不产生教学结论。' };
-  }
   if (!model.baseUrl) return { status: 'skipped', detail: '未填写接口地址（baseUrl），无法测试连通性。' };
   if (!key) return { status: 'skipped', detail: '未保存密钥：本机自建模型（如 Ollama）可留空；云服务需先保存密钥再测试。' };
 
@@ -64,14 +62,39 @@ export function registerSettingsRoutes(
       sendJson(res, 400, { error: 'bad_theme', message: 'theme 只能是 system / light / dark' });
       return;
     }
+    // locale 与工作台偏好同样在路由层校验：非法值直接 400，不静默改成默认值假装保存成功
+    if (patch.locale !== undefined && !['zh-CN', 'en-US'].includes(String(patch.locale))) {
+      sendJson(res, 400, { error: 'bad_locale', message: 'locale 只能是 zh-CN / en-US' });
+      return;
+    }
+    const wb = patch.workbench ?? null;
+    if (wb?.startPage !== undefined && !['home', 'teaching', 'office', 'competition'].includes(String(wb.startPage))) {
+      sendJson(res, 400, { error: 'bad_start_page', message: 'startPage 只能是 home / teaching / office / competition' });
+      return;
+    }
+    if (wb?.defaultSandbox !== undefined && !['read-only', 'workspace-write'].includes(String(wb.defaultSandbox))) {
+      sendJson(res, 400, { error: 'bad_default_sandbox', message: 'defaultSandbox 只能是 read-only / workspace-write' });
+      return;
+    }
     const current = loadPrefs(workspaceRoot, role, userId);
     const next: UserPrefs = {
       ...current,
       theme: patch.theme ? pickTheme(String(patch.theme)) : current.theme,
-      locale: patch.locale === 'en-US' ? 'en-US' : 'zh-CN',
+      locale: patch.locale === undefined ? current.locale : patch.locale === 'en-US' ? 'en-US' : 'zh-CN',
       model: patch.model
         ? { ...current.model, ...patch.model, provider: pickProvider(String(patch.model.provider ?? current.model.provider)) }
         : current.model,
+      // 生图模型与对话模型分开收敛：不认的值回落当前值，尺寸只认白名单格式
+      image: patch.image ? mergeImagePatch(current.image, patch.image) : current.image,
+      workbench: wb
+        ? {
+            startPage: pickStartPage(String(wb.startPage ?? current.workbench.startPage)),
+            defaultSandbox: pickSandbox(String(wb.defaultSandbox ?? current.workbench.defaultSandbox)),
+            sessionListSize: pickSessionSize(Number(wb.sessionListSize ?? current.workbench.sessionListSize)),
+            compactSidebar: wb.compactSidebar === undefined ? current.workbench.compactSidebar : Boolean(wb.compactSidebar),
+            autoOpenArtifact: wb.autoOpenArtifact === undefined ? current.workbench.autoOpenArtifact : Boolean(wb.autoOpenArtifact),
+          }
+        : current.workbench,
       notifications: { ...current.notifications, ...(patch.notifications ?? {}) },
       privacy: { ...current.privacy, ...(patch.privacy ?? {}) },
       updatedAt: new Date().toISOString(),
@@ -88,7 +111,7 @@ export function registerSettingsRoutes(
       action: 'settings.prefs.update',
       target: userId,
       outcome: 'ok',
-      detail: { theme: next.theme, locale: next.locale, model: { provider: next.model.provider, model: next.model.model, kind: next.model.kind } },
+      detail: { theme: next.theme, locale: next.locale, workbench: next.workbench, model: { provider: next.model.provider, model: next.model.model, kind: next.model.kind } },
     });
     sendJson(res, 200, {
       prefs: loadPrefs(workspaceRoot, role, userId),
@@ -162,4 +185,7 @@ export function registerSettingsRoutes(
     const result = await probeModel(probe, effectiveKey);
     sendJson(res, 200, { result });
   });
+
+  // 生图模型：配置与探针独立成一组入口（settings-image.ts）
+  registerImageSettingsRoutes(router, workspaceRoot, audit, activeModelLabel, profileApplied);
 }
