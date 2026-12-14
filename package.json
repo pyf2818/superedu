@@ -68,7 +68,8 @@
     "test:session": "node tools/session-test.mjs",
     "test:question": "node tools/question-test.mjs",
     "test:openai-compat": "node tools/openai-compat-test.mjs",
-    "test:artifact-revision": "node tools/artifact-revision-test.mjs"
+    "test:artifact-revision": "node tools/artifact-revision-test.mjs",
+    "test:revision-limit": "node tools/revision-limit-test.mjs"
   },
   "dependencies": {
     "vue": "^3.5.13",

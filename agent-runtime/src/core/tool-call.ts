@@ -10,6 +10,9 @@ import { FailureBreaker, offloadToolOutput } from './compaction.ts';
 import { runPostToolHook, runPreToolHook } from './hooks.ts';
 import { stageArtifact } from './artifact-revision.ts';
 
+/** 同一产物最多自修轮数：超过后止损，避免模型在坏页面上无限循环 */
+const MAX_REVISIONS = 2;
+
 export interface CallEnv {
   taskId: string;
   tools: ToolRegistry;
@@ -68,8 +71,20 @@ export async function runToolCall(call: ModelToolCall, env: CallEnv): Promise<bo
   env.breaker?.record(call.name, result.ok);
 
   const hook = await runPostToolHook(call.name, result);
+  let exhausted = false;
   if (result.artifact) {
-    if (!hook.ok && hook.needsRevision) result.artifact.status = 'needs_revision';
+    if (!hook.ok && hook.needsRevision) {
+      result.artifact.status = 'needs_revision';
+      // 同一产物的自修次数：前 MAX_REVISIONS 次回灌错误让模型重试，超过就止损
+      const key = result.artifact.type + '|' + result.artifact.title;
+      const count = (env.toolCtx.revisionCounts.get(key) ?? 0) + 1;
+      env.toolCtx.revisionCounts.set(key, count);
+      if (count > MAX_REVISIONS) {
+        exhausted = true;
+        // 标 failed 而非 needs_revision：stageArtifact 不再替换它，模型也不再被诱导重试
+        result.artifact.status = 'failed';
+      }
+    }
     const data = result.data as { path?: string } | undefined;
     const filePath = typeof data?.path === 'string' ? data.path : undefined;
     // 自修重做时替换同名的旧失败版：否则旧的 needs_revision 会一直挂在清单里拖住 Stop 门禁。
@@ -78,10 +93,19 @@ export async function runToolCall(call: ModelToolCall, env: CallEnv): Promise<bo
     result.artifact = staged;
     env.stepArtifacts.push(staged.title);
     emit({ type: 'artifact.created', taskId, artifact: staged });
-    if (!hook.ok) emit({ type: 'hook.verify', taskId, target: staged.title, ok: false, detail: hook.reason ?? '未通过验真' });
+    if (!hook.ok) {
+      emit({
+        type: 'hook.verify', taskId, target: staged.title, ok: false,
+        detail: exhausted ? '自修已达 ' + MAX_REVISIONS + ' 轮上限，停止重试' : (hook.reason ?? '未通过验真'),
+      });
+    }
   }
 
-  const digest = hook.ok ? result.digest : result.digest + '｜【验真未通过】' + (hook.reason ?? '');
+  // 超限后不再说「请修正重试」（那会诱导模型无限循环），改为如实告知并让它换方案
+  const digest = hook.ok ? result.digest
+    : exhausted
+      ? result.digest + '｜【自修已达 ' + MAX_REVISIONS + ' 轮上限，请勿再重试本产物；换方案或据实说明未完成原因】'
+      : result.digest + '｜【验真未通过，请修正后重试】' + (hook.reason ?? '');
   emit({ type: 'tool.end', taskId, tool: call.name, status: result.ok && hook.ok ? 'ok' : 'error', resultDigest: digest, latencyMs: Date.now() - started });
   if (member) {
     emit({ type: 'subagent.progress', taskId, agentId: member.agentId, agentName: member.agentName, line: member.stepTitle + ' · ' + call.name + ' ' + digest.slice(0, 80) });

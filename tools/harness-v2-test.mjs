@@ -85,7 +85,7 @@ const ctx = {
   platform: 'teaching',
   user: { id: 'u1', name: '张老师', role: 'teacher' },
   kbBaseIds: [],
-  sessionApprovals: new Set(),
+  sessionApprovals: new Set(), revisionCounts: new Map(),
   unlockedTools: unlocked,
 };
 await reg.run('ToolSearch', { query: 'Bash' }, ctx);

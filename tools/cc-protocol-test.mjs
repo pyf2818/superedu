@@ -230,7 +230,7 @@ const readSpec = specs.find((s) => s.name === 'Read');
 const kernelResult = await readSpec.handler({ file_path: 'src/a.md' }, {
   taskId: 't', workspace: { root, artifacts: root, uploads: root, tasks: root, data: root },
   sandbox: { paths: { root }, mode: 'workspace', resolveRead: (p) => join(root, p), resolveWrite: (p) => join(root, p) },
-  platform: 'teacher', user: { id: 'u1', name: '测试', role: 'teacher' }, kbBaseIds: [], sessionApprovals: new Set(),
+  platform: 'teacher', user: { id: 'u1', name: '测试', role: 'teacher' }, kbBaseIds: [], sessionApprovals: new Set(), revisionCounts: new Map(),
 });
 ok(kernelResult.ok === true && kernelResult.data.type === 'text', '内核 ToolSpec 适配器可执行');
 

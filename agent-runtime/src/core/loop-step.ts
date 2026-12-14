@@ -123,6 +123,12 @@ export function verifyProduced(produced: Array<{ artifact: ArtifactRef; path?: s
   const revisions: string[] = [];
   for (const item of produced) {
     if (!item.path) continue;
+    // failed 是终态（自修超限后落的）：finalize 不得把它翻回 ready，否则坏产物会被当成功交付
+    if (item.artifact.status === 'failed') {
+      revisions.push(item.artifact.title + '：自修已达上限仍未通过验真');
+      emit({ type: 'artifact.updated', taskId, artifact: { ...item.artifact } });
+      continue;
+    }
     const verdict = verifyArtifact(item.path);
     if (verdict.status === 'needs_revision' || item.artifact.status === 'needs_revision') {
       item.artifact.status = 'needs_revision';

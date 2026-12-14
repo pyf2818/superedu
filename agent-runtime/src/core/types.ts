@@ -73,6 +73,8 @@ export interface ToolContext {
   lastCitations?: Citation[];
   /** 由 ToolSearch 动态解锁的高级协议工具集合 */
   unlockedTools?: Set<string>;
+  /** 同 (type,title) 产物的验真失败次数：达到上限后不再诱导模型无限自修 */
+  revisionCounts: Map<string, number>;
 }
 
 export interface ToolResult {

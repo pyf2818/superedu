@@ -42,7 +42,7 @@ const ctx = {
   platform: 'teacher',
   user: { id: 'zhang.teacher', name: '张老师', role: 'teacher' },
   kbBaseIds: [],
-  sessionApprovals: new Set(),
+  sessionApprovals: new Set(), revisionCounts: new Map(),
 };
 
 const run = async (name, args) => {
@@ -99,7 +99,7 @@ const folded = toModelMessages([
   { role: 'assistant', content: '动手', timestamp: 1, toolCalls: [{ id: 't1', name: 'fs.write', arguments: { path: 'a' } }] },
   { role: 'toolResult', content: '已写入 a', toolName: 'fs.write', timestamp: 2 },
 ]);
-check('工具调用折成文本', folded[0].content.includes('[调用工具] fs.write'), folded[0].content);
+check('工具调用保留为原生 toolCalls（不再折成文本）', folded[0].role === 'assistant' && folded[0].toolCalls?.[0]?.name === 'fs.write', JSON.stringify(folded[0]));
 check('工具结果折成 tool 角色', folded[1].role === 'tool' && folded[1].name === 'fs.write');
 
 console.log('\n[5] 边界提示带任务号与动作面');

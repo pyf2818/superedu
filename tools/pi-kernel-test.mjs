@@ -34,7 +34,7 @@ const input = {
   sandbox: 'workspace_write',
   user: { id: 'zhang.teacher', name: '张老师', role: 'teacher' },
 };
-const context = { taskId: 'task-kernel-1', workspace, sandbox, platform: 'teacher', user: input.user, kbBaseIds: [], sessionApprovals: new Set() };
+const context = { taskId: 'task-kernel-1', workspace, sandbox, platform: 'teacher', user: input.user, kbBaseIds: [], sessionApprovals: new Set(), revisionCounts: new Map() };
 
 const seen = [];
 function stub(steps) {

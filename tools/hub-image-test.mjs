@@ -67,7 +67,7 @@ const ctx = {
   platform: 'teaching',
   user: { id: 'u1', name: '老师', role: 'teacher' },
   kbBaseIds: [],
-  sessionApprovals: new Set(),
+  sessionApprovals: new Set(), revisionCounts: new Map(),
 };
 for (const key of Object.keys(process.env)) if (key.startsWith('SUPEREDU_IMAGE_')) delete process.env[key];
 const missing = await tool.handler({ prompt: '画一张示意图' }, ctx);

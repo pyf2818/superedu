@@ -81,7 +81,7 @@ const ctx = {
   platform: 'teaching',
   user: { id: 'u-teacher', name: '张老师', role: 'teacher' },
   kbBaseIds: [],
-  sessionApprovals: new Set(),
+  sessionApprovals: new Set(), revisionCounts: new Map(),
 };
 const saveTool = memoryTools.find((tool) => tool.name === 'memory.save');
 const searchTool = memoryTools.find((tool) => tool.name === 'memory.search');

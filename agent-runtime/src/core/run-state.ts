@@ -44,6 +44,7 @@ export function newRunState(deps: LoopDeps, input: TaskInput, steps: RuntimePlan
       kbBaseIds: input.kbBaseIds,
       sessionApprovals: new Set<string>(),
       unlockedTools: new Set<string>(),
+      revisionCounts: new Map<string, number>(),
     },
     breaker: new FailureBreaker(3),
     team: [],
