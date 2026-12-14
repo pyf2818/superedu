@@ -78,6 +78,7 @@ export async function runStepTurns(args: StepRunArgs): Promise<{ tokens: number;
 
     const calls: ModelToolCall[] = [];
     let text = '';
+    let reasoning = '';
     let failure = '';
     for await (const chunk of provider.stream({
       capability,
@@ -89,6 +90,9 @@ export async function runStepTurns(args: StepRunArgs): Promise<{ tokens: number;
         text += chunk.text;
         tokens += Math.ceil(chunk.text.length / 2);
         emit({ type: 'token', taskId, delta: chunk.text });
+      } else if (chunk.type === 'reasoning') {
+        // 思考链单独攒：不进正文 token 流，但要留在历史里供思考模式逐轮回传
+        reasoning += chunk.text;
       } else if (chunk.type === 'tool_call') {
         calls.push(chunk.call);
       } else if (chunk.type === 'done' && chunk.reason === 'error') {
@@ -99,13 +103,16 @@ export async function runStepTurns(args: StepRunArgs): Promise<{ tokens: number;
       const code = failure.startsWith('timeout:') ? 'model_timeout' : failure.startsWith('rate_limit:') ? 'model_rate_limit' : 'model_error';
       return { tokens, error: new AgentModelError(code, '第 ' + (stepIndex + 1) + ' 步模型调用失败：' + failure, '检查模型服务与密钥后重试', true) };
     }
+    const thought = reasoning.trim() || undefined;
     if (calls.length) {
-      history.push({ role: 'assistant', content: text.trim(), toolCalls: calls });
+      history.push({ role: 'assistant', content: text.trim(), toolCalls: calls, ...(thought ? { reasoning: thought } : {}) });
       for (const call of calls) {
         await runToolCall(call, { taskId, tools, gate, emit, toolCtx, artifacts, produced, history, stepArtifacts, blocked, member, breaker });
       }
     } else {
-      if (text.trim()) history.push({ role: 'assistant', content: text.trim() });
+      if (text.trim() || thought) {
+        history.push({ role: 'assistant', content: text.trim(), ...(thought ? { reasoning: thought } : {}) });
+      }
       break;
     }
   }

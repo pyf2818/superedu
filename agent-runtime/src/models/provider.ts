@@ -8,6 +8,8 @@ export interface ModelToolCall { id: string; name: string; args: Record<string, 
 
 export type ModelChunk =
   | { type: 'delta'; text: string }
+  /** 思考链增量：与正文分开，避免把推理混进答案；DeepSeek 思考模式要求逐轮回传 */
+  | { type: 'reasoning'; text: string }
   | { type: 'tool_call'; call: ModelToolCall }
   | { type: 'done'; reason: 'stop' | 'tool_calls' | 'error'; message?: string };
 
@@ -17,6 +19,8 @@ export interface ModelMessage {
   name?: string;
   toolCallId?: string;
   toolCalls?: ModelToolCall[];
+  /** 上一轮的思考链原文：DeepSeek 思考模式带 tools 时要求逐轮原样回传，否则 400 */
+  reasoning?: string;
 }
 
 export interface ToolBrief { name: string; description: string; parameters: string }

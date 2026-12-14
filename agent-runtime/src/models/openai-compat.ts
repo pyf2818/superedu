@@ -72,7 +72,7 @@ export function serializeMessages(messages: ModelMessage[]): Array<Record<string
         const calls = m.toolCalls.map((tc) => '- ' + tc.name + ' ' + JSON.stringify(tc.args ?? {})).join('\n');
         out.push({ role: 'assistant', content: [m.content, '[工具调用已降级为文本]\n' + calls].filter(Boolean).join('\n\n') });
       } else {
-        out.push({
+        const wire: Record<string, unknown> = {
           role: 'assistant',
           content: m.content || null,
           tool_calls: m.toolCalls.map((tc) => ({
@@ -80,8 +80,16 @@ export function serializeMessages(messages: ModelMessage[]): Array<Record<string
             type: 'function',
             function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) },
           })),
-        });
+        };
+        // DeepSeek 思考模式：带 tools 的每一轮都要原样回传 reasoning_content，否则下一轮 400
+        if (m.reasoning) wire.reasoning_content = m.reasoning;
+        out.push(wire);
       }
+      return;
+    }
+    if (m.role === 'assistant' && m.reasoning) {
+      // 纯文本回答轮也要回传思考链（官方要求：包括未发生工具调用的轮次）
+      out.push({ role: 'assistant', content: m.content, reasoning_content: m.reasoning });
       return;
     }
     if (m.role === 'tool') {
@@ -199,6 +207,9 @@ export function createOpenAiCompatProvider(cfg: OpenAiCompatConfig): ModelProvid
           const delta = parsed.choices?.[0]?.delta;
           if (!delta) continue;
           if (typeof delta.content === 'string' && delta.content) yield { type: 'delta', text: delta.content };
+          if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
+            yield { type: 'reasoning', text: delta.reasoning_content };
+          }
           for (const tc of delta.tool_calls ?? []) {
             const idx = tc.index ?? 0;
             const item = calls.get(idx) ?? { id: tc.id ?? 'tc-' + idx, name: '', args: '' };

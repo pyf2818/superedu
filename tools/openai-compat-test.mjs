@@ -55,7 +55,14 @@ const server = createServer((req, res) => {
     }
     // 合法请求：回一个最简 SSE 流，让 provider 走完解析路径
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: '网关放行' }, finish_reason: null }] }) + '\n\n');
+    const isReasoningMode = wire.some((m) => m.role === 'user' && String(m.content).includes('REASONING_MODE'));
+    if (isReasoningMode) {
+      // 模拟 DeepSeek 思考模式：先吐 reasoning_content，再发起工具调用
+      res.write('data: ' + JSON.stringify({ choices: [{ delta: { reasoning_content: '让我逐步推导：先确认前提，再代入公式' }, finish_reason: null }] }) + '\n\n');
+      res.write('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call-r', function: { name: 'kb.search', arguments: '{}' } }] }, finish_reason: null }] }) + '\n\n');
+    } else {
+      res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: '网关放行' }, finish_reason: null }] }) + '\n\n');
+    }
     res.write('data: [DONE]\n\n');
     res.end();
   });
@@ -116,7 +123,36 @@ ok(String(repaired.wire[0].content).includes('fs.read'), '降级后调用意图�
 const orphan = await call([{ role: 'tool', name: 'kb.search', toolCallId: 'orphan', content: '孤儿结果' }]);
 ok(orphan.reason === 'stop' && !orphan.wire.some((m) => m.role === 'tool'), '孤儿 tool 消息转文本后放行');
 
-// 5. 所有经过序列化层的请求都满足配对不变量（跳过前两条裸请求）
+// 5. DeepSeek 思考模式：reasoning_content 作为独立 chunk 吐出，不混进正文
+const thoughtChunks = [];
+let answerText = '';
+for await (const chunk of provider.stream({
+  capability: 'reasoning.long',
+  messages: [{ role: 'user', content: 'REASONING_MODE 请解答' }],
+  tools: [],
+})) {
+  if (chunk.type === 'reasoning') thoughtChunks.push(chunk.text);
+  if (chunk.type === 'delta') answerText += chunk.text;
+}
+ok(thoughtChunks.join('').includes('逐步推导'), 'reasoning_content 作为独立 reasoning chunk 吐出');
+ok(answerText === '', '思考链不混进正文 token 流');
+const thoughtWire = seen[seen.length - 1];
+ok(thoughtWire.length >= 1, '思考模式的请求已发到网关');
+
+// 6. 下一轮原样回传 reasoning_content（工具轮 + 纯文本轮都要带，否则 DeepSeek 400）
+const roundTrip = await call([
+  { role: 'user', content: '上一问' },
+  { role: 'assistant', content: '', reasoning: '上轮思考原文：A 推出 B', toolCalls: [{ id: 'call-r', name: 'kb.search', args: {} }] },
+  { role: 'tool', name: 'kb.search', toolCallId: 'call-r', content: '结果' },
+]);
+ok(roundTrip.wire[1].reasoning_content === '上轮思考原文：A 推出 B', '工具轮原样回传 reasoning_content');
+const textRoundTrip = await call([
+  { role: 'user', content: '上一问' },
+  { role: 'assistant', content: '上轮回答', reasoning: '纯文本轮也有一段思考' },
+]);
+ok(textRoundTrip.wire[1].reasoning_content === '纯文本轮也有一段思考', '纯文本轮也回传 reasoning_content（含未调用工具的轮次）');
+
+// 7. 所有经过序列化层的请求都满足配对不变量（跳过前两条裸请求）
 for (const wire of seen.slice(2)) ok(validateWire(wire) === '', '请求体满足配对不变量：' + wire.map((m) => m.role).join('→'));
 
 server.close();
