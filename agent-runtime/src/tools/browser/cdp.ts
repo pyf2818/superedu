@@ -3,9 +3,9 @@
  * 不引入 Playwright 之类重依赖，也不做任何「假装驱动」的兜底——连不上就如实报错。
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 export type BrowserEngine = 'msedge' | 'chrome' | 'custom';
 
@@ -74,7 +74,7 @@ async function waitDevtools(port: number, timeoutMs: number): Promise<string> {
     }
     await new Promise((r) => setTimeout(r, 250));
   }
-  throw new Error('浏览器调试端口未就绪（' + port + '）');
+  throw new Error('浏览器调试端口未就绪（' + port + '）：浏览器可能未能启动，或被上一次残留的实例接管了 profile');
 }
 
 export interface LaunchedBrowser {
@@ -88,8 +88,11 @@ export interface LaunchedBrowser {
 /** 启动隔离实例：独立 profile 目录（既不带用户日常 Cookie，也不污染用户浏览器设置） */
 export async function launchBrowser(opts: { profileDir: string; binary: BrowserBinary; timeoutMs?: number }): Promise<LaunchedBrowser> {
   // 路径必须绝对化：相对路径会被浏览器解析到它自己的默认用户目录下，导致「接手」用户正在用的实例而拿不到调试端口
-  const profileDir = resolve(opts.profileDir);
-  mkdirSync(profileDir, { recursive: true });
+  const profileRoot = resolve(opts.profileDir);
+  mkdirSync(profileRoot, { recursive: true });
+  sweepStaleProfiles(profileRoot);
+  // 每次实例独占一个子目录：固定目录一旦被上次残留的浏览器进程占着，浏览器会「转交」给老实例后立刻退出，调试端口永远打不开
+  const profileDir = mkdtempSync(join(profileRoot, 'run-'));
   const port = await freePort();
   const args = [
     '--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-gpu',
@@ -102,6 +105,7 @@ export async function launchBrowser(opts: { profileDir: string; binary: BrowserB
     version = await waitDevtools(port, opts.timeoutMs ?? 20000);
   } catch (err) {
     killTree(proc);
+    dropProfile(profileDir);
     throw err;
   }
   return {
@@ -121,8 +125,36 @@ export async function launchBrowser(opts: { profileDir: string; binary: BrowserB
       await new Promise((r) => setTimeout(r, 300));
       killTree(proc);
       await new Promise((r) => setTimeout(r, 200));
+      dropProfile(profileDir);
     },
   };
+}
+
+/** 删掉本实例的临时 profile：删不掉（进程还没完全退出）就留给下一次启动时清扫 */
+function dropProfile(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    /* 残留目录由 sweepStaleProfiles 兜底清理 */
+  }
+}
+
+/** 清掉一天前遗留的 profile 目录：只在浏览器异常退出时才会留下，不及时清理会一直吃磁盘 */
+function sweepStaleProfiles(root: string): void {
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  try {
+    for (const name of readdirSync(root)) {
+      if (!name.startsWith('run-')) continue;
+      const full = join(root, name);
+      try {
+        if (statSync(full).mtimeMs < cutoff) rmSync(full, { recursive: true, force: true });
+      } catch {
+        /* 单个目录删不掉不影响本次启动 */
+      }
+    }
+  } catch {
+    /* 目录还不存在或不可读：启动流程继续 */
+  }
 }
 
 /** 结束整棵进程树：Windows 上用 taskkill /T，其它平台退回 kill */

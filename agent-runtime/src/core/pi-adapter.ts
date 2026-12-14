@@ -59,15 +59,18 @@ export function asPiTools(specs: ToolSpec[], run: PiBridgeOptions['run'], toolNa
   }));
 }
 
-/** 会话历史 → 模型消息：assistant 的工具调用折成文本说明，toolResult 折成 tool 角色 */
+/** 会话历史 → 模型消息：保留原生 toolCalls 与 toolCallId，保障主流模型的函数调用因果链 */
 export function toModelMessages(messages: PiMessage[]): ModelMessage[] {
   return messages.map((message) => {
     if (message.role === 'toolResult') {
-      return { role: 'tool', content: message.content, name: message.toolName };
+      return { role: 'tool', content: message.content, name: message.toolName, toolCallId: message.toolCallId };
     }
     if (message.role === 'assistant' && message.toolCalls?.length) {
-      const calls = message.toolCalls.map((call) => call.name + ' ' + JSON.stringify(call.arguments)).join('；');
-      return { role: 'assistant', content: (message.content ? message.content + '\n' : '') + '[调用工具] ' + calls };
+      return {
+        role: 'assistant',
+        content: message.content ?? '',
+        toolCalls: message.toolCalls.map((call) => ({ id: call.id, name: call.name, args: call.arguments })),
+      };
     }
     return { role: message.role, content: message.content };
   });

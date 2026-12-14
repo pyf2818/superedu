@@ -23,6 +23,17 @@ export const REDLINES: BrowserRedline[] = [
   { token: 'cardno', reason: '证件号信息禁止自动填写' },
   { token: 'idcard', reason: '身份证件号禁止自动填写' },
   { token: 'identityno', reason: '身份证件号禁止自动填写' },
+  { token: 'token', reason: '令牌禁止自动填写（只能由本人粘贴）' },
+  { token: 'secret', reason: '密钥类信息只上行、不下行，禁止代填' },
+  // 学校系统表单多为中文标签：只写英文 token 等于对中文页面没有拦截力
+  { token: '密码', reason: '口令字段禁止自动填写' },
+  { token: '口令', reason: '口令字段禁止自动填写' },
+  { token: '验证码', reason: '验证码必须由本人填写' },
+  { token: '支付', reason: '支付相关信息禁止自动填写' },
+  { token: '银行卡', reason: '银行卡信息禁止自动填写' },
+  { token: '身份证', reason: '身份证件号禁止自动填写' },
+  { token: '证件号', reason: '证件号信息禁止自动填写' },
+  { token: '密钥', reason: '密钥类信息只上行、不下行，禁止代填' },
 ];
 
 /** 与非白名单站点或路径打交道时的统一拒绝口径（前端据此解释，不暴露内网细节） */

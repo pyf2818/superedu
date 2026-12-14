@@ -41,6 +41,23 @@ export function mdToHtml(md: string): string {
 }
 
 function splitSlides(content: string): Slide[] {
+  const byH2 = collectSlides(content, /^##\s+(.*)$/);
+  if (byH2.length > 1) return byH2;
+  // 没有二级标题（或只有一段）：退一步用一级标题分页，首行常是文档标题
+  const byH1 = collectSlides(content, /^#\s+(.*)$/);
+  if (byH1.length > 1) return byH1;
+  // 连标题都没有：按段落切块，每块不超过 12 行，保证正文不为空
+  const lines = content.split('\n');
+  const chunks: Slide[] = [];
+  for (let i = 0; i < lines.length; i += 12) {
+    const body = lines.slice(i, i + 12).join('\n').trim();
+    if (body) chunks.push({ heading: '第 ' + (chunks.length + 1) + ' 页', html: mdToHtml(body) });
+  }
+  if (chunks.length) return chunks;
+  return byH2.length ? byH2 : [{ heading: '正文', html: '<p>（暂无正文：没有收到可用的 Markdown 内容）</p>' }];
+}
+
+function collectSlides(content: string, headingRe: RegExp): Slide[] {
   const slides: Slide[] = [];
   let heading = '导入';
   let buffer: string[] = [];
@@ -50,12 +67,11 @@ function splitSlides(content: string): Slide[] {
     buffer = [];
   };
   for (const raw of content.split('\n')) {
-    const h2 = raw.match(/^##\s+(.*)$/);
-    if (h2) { push(); heading = (h2[1] ?? '小节').trim(); continue; }
+    const hit = raw.match(headingRe);
+    if (hit) { push(); heading = (hit[1] ?? '小节').trim(); continue; }
     buffer.push(raw);
   }
   push();
-  if (!slides.length) slides.push({ heading: '正文', html: '<p>（暂无正文）</p>' });
   return slides;
 }
 

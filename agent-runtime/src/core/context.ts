@@ -1,37 +1,39 @@
-/** 上下文工程：分层指令 + 检索证据 + 历史剪枝，输出可发送的消息数组（令牌预算内） */
-import type { RuntimePlanStep, TaskInput } from './types.ts';
+/**
+ * 上下文工程：Prompt-Cache 稳定静态前缀 + 检索证据注入 + 五层自动压缩管线。
+ * 支持子智能体独立上下文（subagentBrief），防止长任务窗口撑爆与角色交叉污染。
+ */
 import type { Citation } from '../../../packages/sdk/src/index.ts';
+import type { ModelMessage } from '../models/provider.ts';
+import type { RuntimePlanStep, TaskInput } from './types.ts';
+import { compactHistory, estimateMsgTokens } from './compaction.ts';
 
-export interface ModelMessage {
-  role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string;
-  name?: string;
-  toolCallId?: string;
-}
+export type { ModelMessage } from '../models/provider.ts';
 
 export interface ContextBundle {
   messages: ModelMessage[];
   estimatedTokens: number;
+  compacted: boolean;
+  beforeTokens: number;
 }
 
-/** 平台指令层：描述角色、边界与红线，是「不是聊天机器人」的第一道保障 */
 const PLATFORM_BRIEF: Record<string, string[]> = {
   teaching: [
     '你是高职/高校教师备课助手，运行在「教学工作站」内。',
-    '你的产出必须可直接用于课堂：教案含目标-活动-评价一致性，课件为可运行的单文件网页。',
-    '引用教材内容时必须标注来源文档与片段；不确定的内容写「待教师确认」，不要编造数据。',
+    '产出教案须贯彻 BOPPPS 与岗课赛证一致，由你直接撰写完整高质量 Markdown 正文传入 doc.write(content)。',
+    '产出交互课件或可视化动画时，优先生成单文件自包含 HTML5/Canvas/SVG/Three.js 网页（经浏览器实测验真后才交付）。',
+    '引用教材内容必须标注 [n] 来源；不确定内容标明「待教师确认」，严禁编造。',
   ],
   office: [
-    '你是行政办公助手，输出公文与表格数据处理结果。',
-    '涉及覆盖、删除、对外发送的动作必须先申请确认；数据计算必须给出可复核的过程。',
+    '你是行政办公智能体，擅长多表核对、公文起草、AXTree 浏览器自动化填报与受控桌面协同。',
+    '涉及覆盖、删除、对外提交与桌面键鼠控制动作，必须严格经过分级授权门与回读核验。',
   ],
   competition: [
-    '你是竞赛信息助手，只依据检索到的官方文件作答，每条结论附来源与时间。',
-    '不得推测报名时间或赛程节点；无法确认时明确说明信息缺口。',
+    '你是高职/高校竞赛情报助手，聚焦世界职业院校技能大赛、国赛、省赛与高教学会排行榜赛事。',
+    '每条赛程节点必须附官方来源与发布时间，未公开或抓不到日期的一律标「待人工核对」，严禁推测。',
   ],
   study: [
-    '你是学生学习助手，采用引导式讲解，先讲原理再举例，最后提 1 个检验问题。',
-    '不直接给出作业或考试的最终答案；学生要求代做时，改为提供思路与检查清单。',
+    '你是学生端 AI 助学导师，采用苏格拉底引导式讲解：先定位卡点、再举例拆解、可用交互动画辅助理解、最后出 1 道自检题。',
+    '严格守住学术诚信红线：拒绝代写作业/实验报告/论文成品，遇到代写诉求改用 doc.write(docType="guard") 给出思路提纲与自查清单。',
   ],
 };
 
@@ -46,16 +48,21 @@ export function buildContext(params: {
   history: ModelMessage[];
   step: RuntimePlanStep;
   maxTokens: number;
+  subagentRole?: string;
 }): ContextBundle {
-  const { input, memory, citations, history, step, maxTokens } = params;
+  const { input, memory, citations, history, step, maxTokens, subagentRole } = params;
+
+  // 静态前缀保持稳定排序与格式，最大化服务端 Prompt Cache 命中率
   const system = [
-    '## 平台',
+    '## 平台与身份',
     ...(PLATFORM_BRIEF[input.platform] ?? []),
+    ...(subagentRole ? ['当前协同身份：' + subagentRole] : []),
+    '重要约定：如果当前核心工具集里缺少特定高级工具（如 Shell、WebFetch、定时或团队工具），请先调用 ToolSearch 按需解锁。',
     '',
-    '## 项目记忆（文件即记忆）',
+    '## 分层记忆（项目事实与个人经验）',
     memory.trim() === '' ? '（暂无）' : memory.trim(),
     '',
-    '## 任务',
+    '## 任务上下文',
     '- 意图: ' + input.intent,
     '- 用户: ' + input.user.name + '（' + input.user.role + '）',
     '- 沙箱: ' + input.sandbox,
@@ -66,22 +73,26 @@ export function buildContext(params: {
     ? ['## 检索证据（引用时使用 [n] 标注）', ...citations.map((c, i) => '[' + (i + 1) + '] 《' + c.docTitle + '》' + (c.page ? ' 第' + c.page + '页' : '') + ': ' + c.snippet)]
     : ['## 检索证据', '（本步未检索到可用证据）'];
 
-  const stepText = ['## 当前步骤（' + step.kind + '）', step.title, '验收标准: ' + step.acceptance].join('\n');
-  const hint = step.hint ? '\nSUPEREDU_STEP_HINT: ' + JSON.stringify({ tool: step.hint.tool, args: step.hint.args }) : '';
-  const user = [stepText + hint, evidence.join('\n')].join('\n\n');
+  const stepText = [
+    '## 当前步骤（' + step.kind + '）',
+    step.title,
+    '验收标准: ' + step.acceptance,
+    'SUPEREDU_STEP: ' + JSON.stringify({ id: step.id, kind: step.kind, title: step.title, acceptance: step.acceptance }),
+    'SUPEREDU_TASK: ' + JSON.stringify({ intent: input.intent, prompt: input.prompt, attachments: input.attachments ?? [] }),
+  ].join('\n');
+  const userMsg: ModelMessage = { role: 'user', content: [stepText, evidence.join('\n')].join('\n\n') };
 
-  const messages: ModelMessage[] = [{ role: 'system', content: system }, ...history, { role: 'user', content: user }];
-  let budget = estimateTokens(system) + estimateTokens(user);
-  const kept: ModelMessage[] = [messages[0]!, messages[messages.length - 1]!];
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const msg = history[i]!;
-    const cost = estimateTokens(msg.content);
-    if (msg.role === 'tool' && msg.content.length > 400) {
-      kept.splice(1, 0, { ...msg, content: msg.content.slice(0, 400) + '…（已剪枝）' });
-      budget += 120;
-    } else kept.splice(1, 0, msg);
-    budget += cost;
-    if (budget > maxTokens * 0.8) break;
-  }
-  return { messages: kept, estimatedTokens: budget };
+  const budget = Math.max(4000, maxTokens - estimateTokens(system) - estimateTokens(userMsg.content));
+  const compacted = compactHistory(history, budget, [
+    '当前任务：' + input.prompt.slice(0, 120),
+    '当前步骤：' + step.title,
+  ]);
+
+  const messages: ModelMessage[] = [{ role: 'system', content: system }, ...compacted.messages, userMsg];
+  return {
+    messages,
+    estimatedTokens: estimateMsgTokens(messages),
+    compacted: compacted.compacted,
+    beforeTokens: compacted.beforeTokens,
+  };
 }

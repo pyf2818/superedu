@@ -1,5 +1,5 @@
-/** OpenAI 兼容接入：一套实现覆盖 Ollama / vLLM / 校内网关 / 各类云 API（自定义 baseUrl 即可） */
-import type { Capability, ModelChunk, ModelProvider, ModelRequest, ProviderKind } from './provider.ts';
+/** OpenAI 兼容接入：原生 tool_calls / tool_call_id 协议 + 超时退避重试，覆盖 DeepSeek / Qwen / Ollama / 网关 */
+import type { Capability, ModelChunk, ModelMessage, ModelProvider, ModelRequest, ProviderKind } from './provider.ts';
 import { parseCapabilities } from './provider.ts';
 
 export interface OpenAiCompatConfig {
@@ -14,9 +14,82 @@ export interface OpenAiCompatConfig {
 
 interface DeltaShape {
   content?: string;
+  reasoning_content?: string;
   tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
 }
 interface StreamShape { choices?: Array<{ delta?: DeltaShape; finish_reason?: string | null }> }
+
+const REQUEST_TIMEOUT_MS = 60_000;
+const RETRY_STATUSES = new Set([429, 502, 503, 504]);
+
+/** 将内部消息序列化为标准 OpenAI Chat Completions 消息数组，保持 tool_calls ↔ tool_call_id 配对 */
+export function serializeMessages(messages: ModelMessage[]): Array<Record<string, unknown>> {
+  return messages.map((m) => {
+    if (m.role === 'tool' && m.toolCallId) {
+      return { role: 'tool', tool_call_id: m.toolCallId, content: m.content };
+    }
+    if (m.role === 'tool') {
+      return { role: 'user', content: '[工具结果 ' + (m.name ?? '') + '] ' + m.content };
+    }
+    if (m.role === 'assistant' && m.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        content: m.content || null,
+        tool_calls: m.toolCalls.map((tc) => ({
+          id: tc.id,
+          type: 'function',
+          function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) },
+        })),
+      };
+    }
+    return { role: m.role, content: m.content };
+  });
+}
+
+async function sleepMs(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
+}
+
+async function fetchWithRetry(url: string, init: RequestInit, signal?: AbortSignal): Promise<{ res?: Response; error?: string }> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const ac = new AbortController();
+    const onAbort = () => ac.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => ac.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { ...init, signal: ac.signal });
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (res.ok && res.body) return { res };
+      if (!RETRY_STATUSES.has(res.status) || attempt === 2) {
+        const tag = res.status === 429 ? 'rate_limit: ' : '';
+        return { error: tag + '模型服务返回 HTTP ' + res.status };
+      }
+    } catch (err) {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) return { error: '请求已取消' };
+      const msg = err instanceof Error ? err.message : String(err);
+      if (attempt === 2) return { error: (/abort/i.test(msg) ? 'timeout: ' : '') + '无法连接模型服务：' + msg };
+    }
+    await sleepMs(400 * (2 ** attempt), signal);
+  }
+  return { error: '模型服务不可用' };
+}
+
+function parseCalls(calls: Map<number, { id: string; name: string; args: string }>): ModelChunk[] {
+  const out: ModelChunk[] = [];
+  for (const item of calls.values()) {
+    let args: Record<string, unknown> = {};
+    try { args = JSON.parse(item.args || '{}') as Record<string, unknown>; } catch { args = {}; }
+    out.push({ type: 'tool_call', call: { id: item.id, name: item.name, args } });
+  }
+  return out;
+}
 
 export function createOpenAiCompatProvider(cfg: OpenAiCompatConfig): ModelProvider {
   return {
@@ -34,28 +107,27 @@ export function createOpenAiCompatProvider(cfg: OpenAiCompatConfig): ModelProvid
         model: cfg.model,
         stream: true,
         temperature: 0.3,
-        messages: req.messages.map((m) => ({ role: m.role === 'tool' ? 'user' : m.role, content: m.content })),
+        messages: serializeMessages(req.messages),
       };
       if (tools) body.tools = tools;
-      let res: Response;
-      try {
-        res = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(cfg.apiKey ? { Authorization: 'Bearer ' + cfg.apiKey } : {}),
-          },
-          body: JSON.stringify(body),
-        });
-      } catch (err) {
-        yield { type: 'done', reason: 'error', message: '无法连接模型服务：' + (err instanceof Error ? err.message : String(err)) };
+      if (req.maxOutputTokens) body.max_tokens = req.maxOutputTokens;
+      if (req.reasoningEffort) body.reasoning_effort = req.reasoningEffort;
+
+      const opened = await fetchWithRetry(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(cfg.apiKey ? { Authorization: 'Bearer ' + cfg.apiKey } : {}),
+        },
+        body: JSON.stringify(body),
+      }, req.signal);
+
+      if (!opened.res?.body) {
+        yield { type: 'done', reason: 'error', message: opened.error ?? '模型服务未返回流' };
         return;
       }
-      if (!res.ok || !res.body) {
-        yield { type: 'done', reason: 'error', message: '模型服务返回 HTTP ' + res.status };
-        return;
-      }
-      const reader = res.body.getReader();
+
+      const reader = opened.res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
       const calls = new Map<number, { id: string; name: string; args: string }>();
@@ -77,7 +149,7 @@ export function createOpenAiCompatProvider(cfg: OpenAiCompatConfig): ModelProvid
           if (typeof delta.content === 'string' && delta.content) yield { type: 'delta', text: delta.content };
           for (const tc of delta.tool_calls ?? []) {
             const idx = tc.index ?? 0;
-            const item = calls.get(idx) ?? { id: tc.id ?? String(idx), name: '', args: '' };
+            const item = calls.get(idx) ?? { id: tc.id ?? 'tc-' + idx, name: '', args: '' };
             if (tc.id) item.id = tc.id;
             if (tc.function?.name) item.name += tc.function.name;
             if (tc.function?.arguments) item.args += tc.function.arguments;
@@ -86,11 +158,7 @@ export function createOpenAiCompatProvider(cfg: OpenAiCompatConfig): ModelProvid
         }
       }
       if (calls.size) {
-        for (const item of calls.values()) {
-          let args: Record<string, unknown> = {};
-          try { args = JSON.parse(item.args || '{}') as Record<string, unknown>; } catch { args = {}; }
-          yield { type: 'tool_call', call: { id: item.id, name: item.name, args } };
-        }
+        for (const tc of parseCalls(calls)) yield tc;
         yield { type: 'done', reason: 'tool_calls' };
         return;
       }
@@ -115,7 +183,6 @@ export function providerFromEnv(env: Record<string, string | undefined>): ModelP
   });
 }
 
-
 export function missingModelHint(): string {
-  return '未检测到外部模型配置（SUPEREDU_MODEL_BASE_URL / SUPEREDU_MODEL_NAME），当前使用离线脚本模型。';
+  return '未检测到外部模型配置（SUPEREDU_MODEL_BASE_URL / SUPEREDU_MODEL_NAME）：请在设置页填写模型名与接口地址，保存后重启后端服务。';
 }

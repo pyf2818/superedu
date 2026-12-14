@@ -63,16 +63,20 @@ export async function runPiTask(deps: PiKernelDeps): Promise<PiKernelOutcome> {
     return result;
   };
 
-  const allowed = deps.toolNames ?? tools.specs().map((spec) => spec.name);
+  const platformSpecs = tools.specs(deps.input.platform);
+  const allowed = deps.toolNames ?? platformSpecs.map((spec) => spec.name);
   const systemPrompt =
     deps.systemPrompt ??
-    ['你是教学工作站里的操作 Agent。按用户目标逐步决策：先观察，再决定调用哪个动作，拿到结果再判断下一步。', tools.promptDescriptor(), scopeHint(deps.context, allowed)].join('\n');
+    ['你是教学工作站里的操作 Agent。按用户目标逐步决策：先观察，再决定调用哪个动作，拿到结果再判断下一步。', tools.promptDescriptor(deps.input.platform), scopeHint(deps.context, allowed)].join('\n');
 
   const capability = 'reasoning.long' as const;
+  const provider = deps.router.pick(capability);
+  // pi 内核同样不接受替身：没有模型就如实失败，别让内核跑一段空转
+  if (!provider) throw new Error('未配置可用模型，pi 内核无法执行');
   const bridge = bridgePiLoop({
-    provider: deps.router.pick(capability),
+    provider,
     capability,
-    specs: tools.specs(),
+    specs: platformSpecs,
     run,
     toolNames: deps.toolNames,
     maxTurns: deps.maxTurns ?? deps.input.maxSteps ?? DEFAULT_MAX_TURNS,

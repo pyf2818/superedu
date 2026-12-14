@@ -1,25 +1,46 @@
-/** 运行时装配：把内核 + 工具 + 模型 + 记忆 + 权限组装为一个可直接使用的 Runtime */
-import type { ArtifactRef, Platform, TaskStatus } from '../../packages/sdk/src/index.ts';
+﻿/** 运行时装配：把内核 + 工具 + 模型 + 记忆 + 权限组装为一个可直接使用的 Runtime */
 import { createEventBus, type EventBus, type Frame } from './core/events.ts';
 import { createCheckpointStore } from './core/checkpoint.ts';
 import { runTask } from './core/loop.ts';
-import type { ApprovalDecision, ApprovalRequest, RuntimePlanStep, TaskInput } from './core/types.ts';
-import { readProjectMemory } from './memory/files.ts';
+import type { ApprovalDecision, TaskInput } from './core/types.ts';
 import { createStore } from './memory/store.ts';
+import { createMemoryHub } from './memory/kernel.ts';
 import { createApprovalGate } from './policy/approval.ts';
 import { createSandbox } from './policy/sandbox.ts';
-import { buildCatalog, groupCatalog, toCapability, type Capability } from './tools/catalog.ts';
+import { buildCatalog, groupCatalog } from './tools/catalog.ts';
+import { toolViews } from './tools/view.ts';
 import { createToolRegistry } from './tools/registry.ts';
 import { explainTools } from './tools/explain.ts';
-import { createModelRouter, type ModelRouter } from './models/router.ts';
+import { createModelRouter, type ModelRouter, type ModelState } from './models/router.ts';
+import { applyPlanEvent } from './core/snapshot-view.ts';
 import { providerFromEnv } from './models/openai-compat.ts';
-import type { ModelProvider, ProviderInfo } from './models/provider.ts';
+import { MODEL_REQUIRED_HINT } from './models/errors.ts';
+import type { ModelProvider } from './models/provider.ts';
+import type { Runtime, RuntimeOptions, TaskSnapshot } from './runtime-api.ts';
+export type { Runtime, RuntimeOptions, TaskSnapshot, ToolInfo } from './runtime-api.ts';
 
 export type { ApprovalDecision, ApprovalRequest, RuntimePlanStep, TaskInput } from './core/types.ts';
 export type { AgentEvent } from '../../packages/sdk/src/index.ts';
 export { createToolRegistry } from './tools/registry.ts';
+export {
+  AGENT_PROFILES, AGENT_PLATFORMS, MANDATORY_NOTE, applyProfile, focusToolsOf, isAgentPlatform, missingMandatory, profileNote, profileOf,
+  type AgentPlatform, type AgentProfile,
+} from './tools/profiles.ts';
+// Claude Code 工具协议层（42 个工具）；默认不注入模型可见列表，SUPEREDU_CC_TOOLS=1 时并入注册表
+export * from './protocol/index.ts';
+export type { ProtocolContext, ProtocolDeps, Tool as CcTool } from './protocol/types.ts';
+export { createModelRouter, type ModelRouter, type ModelState } from './models/router.ts';
+export { AgentModelError, MODEL_REQUIRED_HINT, type ModelErrorCode } from './models/errors.ts';
+export { planWithModel } from './core/planner-model.ts';
+export { detectIntent, knownIntents } from './core/intent.ts';
 export { bridgePiLoop, asPiTools, asPiStreamFn, toModelMessages, toolBriefs, scopeHint, GUI_TOOL_NAMES } from './core/pi-adapter.ts';
 export { runPiLoop, runPiLoopContinue } from './core/pi-loop.ts';
+export { runGuiLoop, type GuiDriver, type GuiOutcome, type GuiEvent, type GuiLoopOptions } from './core/gui-loop.ts';
+export { GUI_ACTIONS, actionPrompt, validateAction, actionSignature, specOf, type GuiAction } from './tools/gui/action-space.ts';
+export { createCdpGuiDriver, type CdpLike } from './tools/gui/cdp-driver.ts';
+export { runGuiBrowserTask, preflightGuiRun, extractActionJson, type GuiPreflight, type GuiRunReport, type GuiRunOutcome, type GuiRunEvent } from './tools/gui/run-gui.ts';
+export { createGuiApprovalBroker, type GuiApproval, type GuiApprovalBroker } from './tools/gui/approvals.ts';
+export { buildSnapshot, collectSnapshot, resolveUid, SENSITIVE_FIELD, type Snapshot, type SnapshotEntry } from './tools/browser/snapshot.ts';
 export { runPiTask, type PiKernelDeps, type PiKernelOutcome } from './core/kernel-pi.ts';
 export type { PiEvent, PiMessage, PiLoopConfig, PiTool, PiToolResult } from './core/pi-types.ts';
 export { whitelist as computerWhitelist, riskOf as computerRiskOf } from './tools/computer/guard.ts';
@@ -35,47 +56,9 @@ export {
 } from './tools/browser/store.ts';
 export { addSource, buildTimelineMarkdown, collect as collectCompetition } from './tools/competition/collect.ts';
 export { compDir, readState as readCompetitionState, sortNodes as sortTimelineNodes } from './tools/competition/store.ts';
+export { SUBAGENTS, agentForKind, assignmentOf, dispatchTeam, teamView, teamWanted, type SubagentSpec, type TeamAssignment } from './core/subagents.ts';
 export { extractNodes, parseDate, splitSentences } from './tools/competition/extract.ts';
 export type { Attachment, RawSource, TimelineNode } from './tools/competition/extract.ts';
-
-export interface RuntimeOptions {
-  workspaceRoot: string;
-  providers?: ModelProvider[];
-  env?: Record<string, string | undefined>;
-}
-
-export interface ToolInfo { name: string; description: string; risk: string; parameters: Record<string, unknown>; group?: string; label?: string; reason?: string; needsApproval?: boolean; producesArtifact?: boolean }
-
-export interface TaskSnapshot {
-  id: string;
-  platform: Platform;
-  intent: string;
-  prompt: string;
-  status: TaskStatus;
-  plan: RuntimePlanStep[];
-  artifacts: ArtifactRef[];
-  approval?: ApprovalRequest & { taskId: string };
-  summary?: string;
-  revisions: string[];
-  model: string;
-  updatedAt: number;
-}
-
-export interface Runtime {
-  submit(input: TaskInput): { taskId: string };
-  get(taskId: string): TaskSnapshot | undefined;
-  list(): TaskSnapshot[];
-  cancel(taskId: string): boolean;
-  approve(taskId: string, approvalId: string, decision: ApprovalDecision): boolean;
-  subscribe(taskId: string, listener: (frame: Frame) => void, sinceSeq?: number): () => void;
-  log(taskId: string): Frame[];
-  tools(): ToolInfo[];
-  catalog(): Capability[];
-  catalogGroups(): Array<{ group: string; label: string; items: Capability[] }>;
-  models(): ProviderInfo[];
-  modelLabel(): string;
-  workspaceRoot: string;
-}
 
 let counter = 0;
 
@@ -85,9 +68,10 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   const router: ModelRouter = createModelRouter(configured);
   const tools = createToolRegistry(explainTools);
   const events: EventBus = createEventBus();
-  const checkpoints = createCheckpointStore(opts.workspaceRoot + '/.tasks');
-  const store = createStore(opts.workspaceRoot + '/.data');
-  const memory = readProjectMemory(opts.workspaceRoot);
+  const stateRoot = opts.stateRoot ?? opts.workspaceRoot;
+  const checkpoints = createCheckpointStore(stateRoot + '/.tasks');
+  const store = createStore(stateRoot + '/.data');
+  const memoryHub = createMemoryHub(stateRoot + '/.data');
   const tasks = new Map<string, TaskSnapshot>();
   const cancelled = new Set<string>();
 
@@ -113,7 +97,7 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   function submit(input: TaskInput): { taskId: string } {
     counter += 1;
     const taskId = 't-' + Date.now().toString(36) + '-' + counter;
-    const model = router.pick('reasoning.long');
+    const model = router.label();
     const snapshot: TaskSnapshot = {
       id: taskId,
       platform: input.platform,
@@ -123,7 +107,7 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
       plan: [],
       artifacts: [],
       revisions: [],
-      model: model.label,
+      model: model,
       updatedAt: Date.now(),
     };
     tasks.set(taskId, snapshot);
@@ -131,9 +115,12 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
     // 事件帧落盘：内存日志随进程消失，落盘后「任务回放」在服务重启后依然可用（也是审计的原始素材）
     const keepFrames = events.subscribe(taskId, (frame) => {
       store.append('frames', { taskId, seq: frame.seq, at: Date.now(), event: frame.event });
+      applyPlanEvent(snapshot, frame.event);
     });
     void keepFrames; // 订阅常驻：任务结束后不解除，回放/审计要用
-    const sandbox = createSandbox(opts.workspaceRoot, input.sandbox);
+    const sandbox = createSandbox(opts.workspaceRoot, input.sandbox, opts.stateRoot);
+    // 记忆注入：项目记忆（文件事实） + 该用户长期记忆命中 + 同类任务经验；每次任务现算，不缓存陈旧提示
+    const memory = memoryHub.compose(input.user.id, input.prompt, stateRoot);
     void runTask({
       taskId,
       input,
@@ -157,6 +144,15 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
         snapshot.revisions = outcome.revisions;
         snapshot.artifacts = outcome.artifacts;
         snapshot.approval = undefined;
+        // 经验沉淀：两次以上同类任务才形成建议（见 memory/kernel.ts）
+        memoryHub.reflect({
+          platform: input.platform,
+          intent: input.intent,
+          prompt: input.prompt,
+          ok: outcome.status === 'completed',
+          summary: outcome.summary,
+          revisions: outcome.revisions,
+        }, input.user.id, (message) => store.append('memory', { taskId, error: message }));
       })
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
@@ -198,30 +194,19 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
       return true;
     },
     log: (taskId) => events.log(taskId),
-    tools: () =>
-      tools.specs().map((t) => {
-        const capability = toCapability(t);
-        return {
-          name: t.name,
-          description: t.description,
-          risk: capability.risk,
-          parameters: capability.parameters,
-          group: capability.group,
-          label: capability.label,
-          reason: capability.reason,
-          needsApproval: capability.needsApproval,
-          producesArtifact: capability.producesArtifact,
-        };
-      }),
-    catalog: () => buildCatalog(tools.specs()),
-    catalogGroups: () => groupCatalog(buildCatalog(tools.specs())),
+    tools: (platform) => toolViews(tools.specs(platform)),
+    catalog: (platform) => buildCatalog(tools.specs(platform)),
+    catalogGroups: (platform) => groupCatalog(buildCatalog(tools.specs(platform))),
+    pickModel: (capability) => router.pick(capability),
+    memory: (userId) => memoryHub.forUser(userId),
     models: () => router.list(),
-    modelLabel: () => router.pick('reasoning.long').label,
+    modelState: (): ModelState => ({
+      ready: router.ready(),
+      label: router.label(),
+      hint: router.ready() ? '' : MODEL_REQUIRED_HINT,
+      providers: router.list(),
+    }),
     workspaceRoot: opts.workspaceRoot,
   };
 }
-export { convertText, detectKind, exportableFormats, extractFromBytes, OFFICE_FORMATS, type OfficeFormat, type SourceKind } from './tools/office/convert.ts';
-export { buildDocx, readDocx } from './tools/office/docx.ts';
-export { buildXlsx, readXlsx } from './tools/office/xlsx.ts';
-export { buildPptx, readPptx, outlineToSlides } from './tools/office/pptx.ts';
-export { markdownToHtml } from './tools/office/html.ts';export { readPdfText } from './tools/office/pdf-text.ts';
+export * from './office-reexports.ts';

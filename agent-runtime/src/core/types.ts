@@ -1,20 +1,15 @@
 /** 运行时内部类型：只在这里定义一次，其他模块只引用不重定义 */
-import type { ArtifactRef, Citation, Platform, RiskLevel, SandboxMode, UserRole } from '../../../packages/sdk/src/index.ts';
+import type { ArtifactRef, Citation, Platform, ReasoningEffort, RiskLevel, SandboxMode, UserRole } from '../../../packages/sdk/src/index.ts';
 
 export type StepKind = 'search' | 'reason' | 'draft' | 'render' | 'verify';
 
-export interface StepHint {
-  tool: string;
-  args: Record<string, unknown>;
-}
-
+/** 计划步骤：只描述「要做什么、怎么算做完」，不携带任何预置工具指令——用哪个工具由模型当场决定 */
 export interface RuntimePlanStep {
   id: string;
   title: string;
   acceptance: string;
   status: 'todo' | 'doing' | 'done' | 'blocked';
   kind: StepKind;
-  hint?: StepHint;
 }
 
 export interface TaskInput {
@@ -29,6 +24,12 @@ export interface TaskInput {
   attachments?: string[];
   planApprovalRequired?: boolean;
   maxSteps?: number;
+  /** 多智能体协作：true 强制开团队，false 强制单智能体，未填时四步以上任务自动分派 */
+  multiAgent?: boolean;
+  /** 后台执行：提交后不占用当前视图，任务在服务端继续跑到终态 */
+  background?: boolean;
+  /** 模型推理强度（low / medium / high） */
+  reasoningEffort?: ReasoningEffort;
 }
 
 export interface ApprovalRequest {
@@ -59,6 +60,8 @@ export interface ToolContext {
   sessionApprovals: Set<string>;
   /** 本步检索到的证据，供产物自动附引用 */
   lastCitations?: Citation[];
+  /** 由 ToolSearch 动态解锁的高级协议工具集合 */
+  unlockedTools?: Set<string>;
 }
 
 export interface ToolResult {

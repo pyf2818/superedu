@@ -12,10 +12,18 @@ export interface Sandbox {
   assertInside(abs: string): void;
 }
 
-export function createSandbox(root: string, mode: SandboxMode): Sandbox {
+export function createSandbox(root: string, mode: SandboxMode, stateRoot?: string): Sandbox {
   const abs = resolve(root);
-  const paths: WorkspacePaths = { root: abs, artifacts: join(abs, 'artifacts'), uploads: join(abs, 'uploads'), tasks: join(abs, '.tasks'), data: join(abs, '.data') };
-  for (const dir of [paths.root, paths.artifacts, paths.uploads, paths.tasks, paths.data]) mkdirSync(dir, { recursive: true });
+  // 状态目录（.tasks/.data）默认落在工作区里；用户把工作区指到自己的文件夹时，状态另存，别往人家目录里塞隐藏文件
+  const stateAbs = resolve(stateRoot ?? root);
+  const paths: WorkspacePaths = {
+    root: abs,
+    artifacts: join(abs, 'artifacts'),
+    uploads: join(abs, 'uploads'),
+    tasks: join(stateAbs, '.tasks'),
+    data: join(stateAbs, '.data'),
+  };
+  for (const dir of new Set([paths.root, paths.artifacts, paths.uploads, paths.tasks, paths.data])) mkdirSync(dir, { recursive: true });
 
   function assertInside(target: string): void {
     const rel = relative(abs, target);

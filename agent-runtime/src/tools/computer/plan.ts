@@ -69,7 +69,7 @@ export function buildPlan(goal: string, site: string): DemoPlan {
   steps.push(
     step(steps.length + 1, '执行前逐条复核动作清单', { kind: 'observe', target: 'screen', summary: '比对计划与实际界面，确认无多余动作' }, '人工确认通过后才允许进入执行'),
   );
-  const note = '演示模式：仅生成动作清单，未对真实电脑做任何操作' + (site ? '（目标站点：' + site + '）' : '') + '；真实桌面通道未接入时，执行会返回 pending_channel 并留痕。';
+  const note = '演示模式：仅生成动作清单，未对真实电脑做任何操作' + (site ? '（目标站点：' + site + '）' : '') + '；纯观察步骤现已可真实执行（读窗口、截屏留证），点击与键入仍需本地代理逐次授权。';
   return { goal, mode: 'demo', steps, approvals: steps.filter((s) => s.needsApproval).length, channel: 'not_connected', note };
 }
 
