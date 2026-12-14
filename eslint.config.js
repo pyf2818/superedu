@@ -43,8 +43,16 @@ export default [
   },
   {
     // Node 侧脚本（工具链与部署启动器）：允许 node 全局变量，体积上限放宽
-    files: ['tools/**/*.mjs', 'tools/**/*.js', 'deploy/**/*.mjs'],
-    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+    files: ['tools/**/*.mjs', 'tools/**/*.js', 'tools/**/*.cjs', 'deploy/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly', console: 'readonly', Buffer: 'readonly',
+        // CommonJS 夹具（如 tools/fixtures/model-stub.cjs）要 module/require；mjs 里的 Buffer 也要认
+        module: 'readonly', require: 'readonly', __dirname: 'readonly', __filename: 'readonly',
+        setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly',
+        URL: 'readonly', TextEncoder: 'readonly', TextDecoder: 'readonly',
+      },
+    },
     rules: { 'max-lines': ['error', { max: 450 }] },
   },
   {

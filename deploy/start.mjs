@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { accessUrls, logAccess } from '../services/api/src/http/lan.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -87,7 +88,14 @@ for (const site of sites) {
   launch(site.label, 'tools/serve-dist.mjs', [site.dir, String(site.port)], {
     SUPEREDU_PROXY: 'http://127.0.0.1:' + apiPort,
   });
-  console.log('[superedu] ' + site.label + '：http://localhost:' + site.port);
+  logAccess('superedu', site.label, site.port);
 }
 if (legacyPort) console.log('[superedu] 兼容端口：' + legacyPort);
+const lan = accessUrls(apiPort).slice(1);
+if (lan.length) {
+  console.log('[superedu] 把上面的「局域网」地址发给老师与学生；本机端口未放行时先在防火墙放行 TCP ' +
+    [apiPort, ...sites.map((s) => s.port)].join('/'));
+} else {
+  console.log('[superedu] 未检测到局域网 IPv4：确认这台机器已接入校内网（或设置 SUPEREDU_HOST 指定网卡）');
+}
 console.log('[superedu] 启动完成；Ctrl+C 结束全部子进程');

@@ -16,4 +16,7 @@ packages/design-tokens/generated/
 .tmp/
 .superedu-workspace/
 .fxz-artifact-staging/
+/.local-agent/
+/generated/
+logs-*.txt
 *.tsbuildinfo
