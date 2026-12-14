@@ -13,9 +13,13 @@ npm run smoke:api     # 端到端，基线 322/322
 feature 目录直接文件数 >6 且无子目录会触发 R5。
 
 ## 架构事实（容易踩的）
-- **后端没有会话/多轮对话**：`POST /api/v1/tasks` 每次都是新任务，无 conversationId。
-  pi 内核有 `runAgentLoopContinue`（从现有会话继续）与「插话」能力，**但没暴露成 HTTP 路由**。
-  前端多轮目前靠 `useStudioTurns.ts` 拼上下文，是过渡方案。
+- **会话（连续追问）已落地（M29）**：`POST /api/v1/sessions` + `/sessions/:id/messages`，
+  服务端把会话前文作为 `TaskInput.history` 交给内核 → `buildContext` 把它放在 system 与当前问题之间，
+  **模型看到的是原生多轮消息链**。前端「拼提示词」的过渡方案已删除。
+  注意：每轮仍是独立任务（各自重新规划步骤），任务级续跑（`runAgentLoopContinue`）仍未暴露。
+- `TaskInput.history` 只收 `user`/`assistant` 两类：上一轮的 tool 消息带过去只会污染上下文。
+- 事件流晚挂不会漏事件：事件总线 `subscribe(taskId, listener, sinceSeq=0)` 会重放已产生的帧。
+- `useAgentTask` 的 `start()` 必先 `reset()`（单任务状态机）；接已在跑的任务要用新增的 `attach(taskId, model)`。
 - **Router 只认方法白名单**：`services/api/src/http/router.ts` 的 `createRouter` 需显式提供方法；
   守卫按「非 GET/HEAD/OPTIONS 即写操作」判定（`readonly.ts` / `guest.ts`），新增方法默认对只读账号与游客关闭。
 - **产物类型口径**：`page.build` → `courseware`；`visual.build` → `animation`。两者别混。

@@ -64,7 +64,8 @@
     "test:model-gate": "node tools/model-gate-test.mjs",
     "test:model-http": "node tools/model-http-test.mjs",
     "test:library": "node tools/library-test.mjs",
-    "smoke:library": "node tools/library-http-test.mjs"
+    "smoke:library": "node tools/library-http-test.mjs",
+    "test:session": "node tools/session-test.mjs"
   },
   "dependencies": {
     "vue": "^3.5.13",

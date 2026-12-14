@@ -107,6 +107,25 @@ export function useAgentTask() {
     }
   }
 
+  /**
+   * 挂上已经在服务端跑起来的任务。
+   * 会话接口的顺序是「先建任务、返回任务号、前端再订阅」，事件总线按 seq 重放，
+   * 所以晚挂一步不会漏事件。
+   */
+  function attach(taskId: string, model?: string): void {
+    reset();
+    state.taskId = taskId;
+    state.model = model ?? '';
+    state.status = 'running';
+    unsubscribe = subscribeTaskEvents(taskId, apply);
+  }
+
+  /** 提交阶段就被拒（建会话/发消息失败）：把原因如实写进这一轮，不要静默 */
+  function fail(message: string): void {
+    state.status = 'failed';
+    state.error = message;
+  }
+
   async function decide(decision: ApprovalDecision): Promise<void> {
     const current = state.approval;
     if (!current || !state.taskId) return;
@@ -131,5 +150,5 @@ export function useAgentTask() {
 
   const active = computed(() => state.busy || state.status === 'running');
 
-  return { state, active, start, decide, cancel, reset, dispose };
+  return { state, active, start, attach, fail, decide, cancel, reset, dispose };
 }

@@ -12,6 +12,15 @@ export interface RuntimePlanStep {
   kind: StepKind;
 }
 
+/**
+ * 前文对话：由服务端会话持有，按轮次传入。
+ * 只保留 user / assistant 两类——上一轮的 tool 消息在新一轮已无意义，带过去只会污染上下文。
+ */
+export interface PriorTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface TaskInput {
   platform: Platform;
   intent: string;
@@ -20,6 +29,8 @@ export interface TaskInput {
   sandbox: SandboxMode;
   user: { id: string; name: string; role: UserRole; orgName?: string };
   courseName?: string;
+  /** 同一段对话的前文：有值时模型看到的是原生多轮，而不是「把前文拼进本轮提示词」 */
+  history?: PriorTurn[];
   /** 用户在「数据文件」里选中的表格文件（办公 Agent 据此定位源表，避免模型猜路径） */
   attachments?: string[];
   planApprovalRequired?: boolean;

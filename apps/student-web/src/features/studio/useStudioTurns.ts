@@ -1,67 +1,65 @@
 /**
- * Studio 多轮对话：每一轮是一个独立任务，界面把多轮按顺序摊在同一条流里。
+ * Studio 多轮对话：每一轮是一次独立任务，但前文由服务端会话持有。
  *
- * 为什么要前端拼上下文：后端 `POST /tasks` 每次都是新任务，没有会话接口，
- * 所以「再讲简单点」「把它做成动画」这类追问，模型自己看不到上一轮。
- * 这里在提交前把最近几轮的结论拼进本轮提示词，让连续追问真的接得上。
+ * 为什么不是「前端把前文拼进提示词」：拼进去的话，模型看到的是一段文字而不是真的对话，
+ * 因果链是断的，而且每轮都要重发一遍前文。走会话接口后，服务端把已有的
+ * user/assistant 轮次作为 `TaskInput.history` 交给内核，模型看到的是原生消息链。
  *
- * 这是过渡方案，不是终态：pi 内核已有 `runAgentLoopContinue`（从现有会话继续），
- * 但没有暴露成 HTTP 路由。接上之后这里应当退化成「只发本轮原话」。
+ * 事件流仍是任务级的：服务端先建任务、返回任务号，前端再订阅；
+ * 事件总线按 seq 重放，晚挂一步不会漏事件。
  */
-import { shallowRef } from 'vue';
+import { ref, shallowRef } from 'vue';
 import type { TranscriptInput } from '@superedu/ui';
+import { createSession, sendSessionMessage, type Platform } from '@superedu/sdk';
 import { useAgentTask } from '../../app/useAgentTask.ts';
-import type { SubmitInput } from '../../app/api-client.ts';
 
 export interface StudioTurn {
   id: string;
-  /** 用户原话：界面展示用，不带拼接的前文 */
+  /** 用户原话：界面展示用 */
   prompt: string;
   task: ReturnType<typeof useAgentTask>;
 }
 
-/** 只带最近两轮：再多既费 token，也容易让模型把旧话题当成当前问题 */
-const MAX_CONTEXT_TURNS = 2;
-/** 单轮结论截断长度：够模型接上下文，又不至于把窗口占满 */
-const MAX_CONTEXT_CHARS = 400;
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
+export interface StudioAskInput {
+  platform: Platform;
+  kbBaseIds: string[];
+  sandbox: 'read-only' | 'workspace-write';
+  reasoningEffort?: 'low' | 'medium' | 'high';
+}
 
 export function useStudioTurns() {
   const turns = shallowRef<StudioTurn[]>([]);
+  const sessionId = ref('');
   let seq = 0;
 
-  function answerOf(turn: StudioTurn): string {
-    const state = turn.task.state;
-    return (state.summary || state.output || '').trim();
-  }
-
-  /** 本轮真正发出去的提示词：带上前文结论，模型才知道「再讲简单点」指的是什么 */
-  function compose(text: string): string {
-    const prev = turns.value.filter((turn) => TERMINAL.has(turn.task.state.status)).slice(-MAX_CONTEXT_TURNS);
-    if (!prev.length) return text;
-    const context = prev
-      .map((turn, index) => {
-        const answer = answerOf(turn).slice(0, MAX_CONTEXT_CHARS) || '（上一轮没有给出结论）';
-        return `第 ${index + 1} 轮我问：${turn.prompt}\n助手答：${answer}`;
-      })
-      .join('\n\n');
-    return `【前文，供你衔接，不要重复回答】\n${context}\n\n【本轮问题】\n${text}`;
-  }
-
-  function ask(input: Omit<SubmitInput, 'prompt'>, text: string): void {
+  async function ask(input: StudioAskInput, text: string): Promise<void> {
     const prompt = text.trim();
     if (!prompt) return;
-    // 先按现有轮次拼好上下文，再把新轮次挂上去：顺序反了会把本轮自己当成前文
-    const sent = compose(prompt);
+    // 先把这一轮挂上去：用户的话要立刻出现在流里，提交失败也要有地方显示原因
     const task = useAgentTask();
     seq += 1;
     turns.value = [...turns.value, { id: 'turn-' + seq, prompt, task }];
-    void task.start({ ...input, prompt: sent });
+    try {
+      if (!sessionId.value) {
+        const created = await createSession({
+          platform: input.platform,
+          kbBaseIds: input.kbBaseIds,
+          sandbox: input.sandbox,
+        });
+        sessionId.value = created.session.id;
+      }
+      const result = await sendSessionMessage(sessionId.value, { prompt, reasoningEffort: input.reasoningEffort });
+      task.attach(result.taskId, result.model);
+    } catch (err) {
+      task.fail('提交失败：' + (err instanceof Error ? err.message : String(err)));
+    }
   }
 
   function reset(): void {
     turns.value.forEach((turn) => turn.task.dispose());
     turns.value = [];
+    // 新对话就是新会话：上一段的前文不能带过来
+    sessionId.value = '';
   }
 
   function dispose(): void {
@@ -88,5 +86,5 @@ export function useStudioTurns() {
     };
   }
 
-  return { turns, ask, reset, dispose, inputOf };
+  return { turns, sessionId, ask, reset, dispose, inputOf };
 }

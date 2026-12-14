@@ -39,6 +39,8 @@ import { registerSettingsVersionRoutes } from './routes/settings-history.ts';
 import { loadSavedModelEnv, savedProfileApplied } from './model-profile.ts';
 import { registerMetaRoutes } from './routes/meta.ts';
 import { registerTaskRoutes } from './routes/tasks.ts';
+import { registerSessionRoutes } from './routes/sessions.ts';
+import { SessionStore } from './session/store.ts';
 import { registerWorkspaceRoutes } from './routes/workspace.ts';
 import { createWorkspaceService } from './workspace/service.ts';
 import type { WorkspaceService } from './workspace/service.ts';
@@ -118,12 +120,17 @@ export function createApp(opts: AppOptions): App {
   const safety = createSafetyStore(join(opts.dataDir, 'safety.json'));
   const org = createOrgStore(join(opts.dataDir, 'org.json'));
   const curriculum = new CurriculumStore(join(opts.dataDir, 'curriculum.json'));
+  // 会话：连续追问时由服务端持有前文（游客会话只驻内存，不落库）
+  const sessions = new SessionStore(join(opts.dataDir, 'sessions.json'));
   registerMetaRoutes(router, runtime, kb, rootFor);
   registerCurriculumRoutes(router, curriculum, audit);
   registerAuthRoutes(router, auth, audit, {
     env: opts.env ?? process.env,
-    // 游客登出：立刻销毁试用沙箱，避免「退出后产物还在磁盘上」
-    onGuestEnd: (trialId) => trials.dispose(trialId),
+    // 游客登出：立刻销毁试用沙箱，避免「退出后产物还在磁盘上」；同时清掉其会话（只在内存里）
+    onGuestEnd: (trialId) => {
+      trials.dispose(trialId);
+      sessions.dropUser('u-' + trialId);
+    },
   });
   // 统一身份认证（OIDC）：配了 SUPEREDU_OIDC_* 才挂真入口，没配就是 501，不留旁路
   registerOidcRoutes(router, auth, audit, oidcConfigFromEnv(opts.env ?? {}));
@@ -131,6 +138,7 @@ export function createApp(opts: AppOptions): App {
   registerKbManageRoutes(router, kb, audit);
   registerPracticeRoutes(router, practice, practiceStore, opts.workspaceRoot, audit, safety);
   registerTaskRoutes(router, runtimeFor, kb, audit);
+  registerSessionRoutes(router, runtimeFor, kb, audit, sessions);
   registerWorkspaceRoutes(router, workspaces, audit);
   registerArtifactRoutes(router, rootFor);
   // 右侧文件编辑器的读写入口：只碰 artifacts/ 与 uploads/ 里的已有文件

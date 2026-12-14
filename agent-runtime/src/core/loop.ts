@@ -37,7 +37,8 @@ export async function runTask(deps: LoopDeps): Promise<LoopOutcome> {
   const { taskId, input, events } = deps;
   const artifacts: ArtifactRef[] = [];
   const produced: Array<{ artifact: ArtifactRef; path?: string }> = [];
-  const parentHistory: ModelMessage[] = [];
+  // 会话前文：有值就是「接着上一轮说」，模型看到的是原生多轮消息链，而不是被拼进提示词的一段文字
+  const parentHistory: ModelMessage[] = (input.history ?? []).map((turn) => ({ role: turn.role, content: turn.content }));
   const breaker = new FailureBreaker(3);
   let tokens = 0;
 

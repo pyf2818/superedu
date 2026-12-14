@@ -9,7 +9,7 @@ import type { Identity } from '../auth/service.ts';
 import { sendJson } from './respond.ts';
 
 /** 试用沙箱内可写：Agent 任务、产物导出、表格上传、自身会话（登出） */
-const TRIAL_WRITE_PREFIXES = ['/api/v1/tasks', '/api/v1/artifacts', '/api/v1/inputs', '/api/v1/auth'];
+const TRIAL_WRITE_PREFIXES = ['/api/v1/tasks', '/api/v1/artifacts', '/api/v1/inputs', '/api/v1/auth', '/api/v1/sessions'];
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 

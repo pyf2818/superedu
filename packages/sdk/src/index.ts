@@ -8,5 +8,6 @@ export * from './auth.ts';
 export * from './meta.ts';
 export * from './channel.ts';
 export * from './workspace.ts';
+export * from './session.ts';
 export * from './competition.ts';
 export { api, ApiError, subscribeTaskEvents, UNAUTHORIZED_EVENT } from './api.ts';
