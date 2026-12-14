@@ -8,6 +8,7 @@ import type { ToolContext } from './types.ts';
 import type { TeamAssignment } from './subagents.ts';
 import { FailureBreaker, offloadToolOutput } from './compaction.ts';
 import { runPostToolHook, runPreToolHook } from './hooks.ts';
+import { stageArtifact } from './artifact-revision.ts';
 
 export interface CallEnv {
   taskId: string;
@@ -69,12 +70,15 @@ export async function runToolCall(call: ModelToolCall, env: CallEnv): Promise<bo
   const hook = await runPostToolHook(call.name, result);
   if (result.artifact) {
     if (!hook.ok && hook.needsRevision) result.artifact.status = 'needs_revision';
-    env.artifacts.push(result.artifact);
-    env.stepArtifacts.push(result.artifact.title);
     const data = result.data as { path?: string } | undefined;
-    env.produced.push({ artifact: result.artifact, path: typeof data?.path === 'string' ? data.path : undefined });
-    emit({ type: 'artifact.created', taskId, artifact: result.artifact });
-    if (!hook.ok) emit({ type: 'hook.verify', taskId, target: result.artifact.title, ok: false, detail: hook.reason ?? '未通过验真' });
+    const filePath = typeof data?.path === 'string' ? data.path : undefined;
+    // 自修重做时替换同名的旧失败版：否则旧的 needs_revision 会一直挂在清单里拖住 Stop 门禁。
+    // stageArtifact 一步完成「移除旧版 + 加入新版」，调用方不要再 push。
+    const staged = stageArtifact(env.artifacts, env.produced, result.artifact, filePath);
+    result.artifact = staged;
+    env.stepArtifacts.push(staged.title);
+    emit({ type: 'artifact.created', taskId, artifact: staged });
+    if (!hook.ok) emit({ type: 'hook.verify', taskId, target: staged.title, ok: false, detail: hook.reason ?? '未通过验真' });
   }
 
   const digest = hook.ok ? result.digest : result.digest + '｜【验真未通过】' + (hook.reason ?? '');
