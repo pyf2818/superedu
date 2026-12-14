@@ -1,6 +1,6 @@
 /** 学生端后端访问层：身份由会话决定（服务端按会话过滤可见性），协议类型全部来自 @superedu/sdk */
 import { api, subscribeTaskEvents } from '@superedu/sdk';
-import type { AgentEvent, ArtifactRef, Citation, PlanStep, Platform, RiskLevel, TaskStatus } from '@superedu/sdk';
+import type { AgentEvent, ArtifactRef, CapabilityCatalog, Citation, PlanStep, Platform, RiskLevel, TaskStatus } from '@superedu/sdk';
 
 export { subscribeTaskEvents };
 export type { AgentEvent };
@@ -27,6 +27,10 @@ export interface SubmitInput {
   kbBaseIds: string[];
   planApprovalRequired?: boolean;
   sandbox?: 'read-only' | 'workspace-write' | 'full-access';
+  /** 多智能体协作开关：不填由服务端按任务复杂度决定 */
+  multiAgent?: boolean;
+  /** 模型推理强度：与教师端对齐，输入器上的「快速/均衡/高推理」才真的生效 */
+  reasoningEffort?: 'low' | 'medium' | 'high';
 }
 
 export function submitTask(input: SubmitInput): Promise<{ taskId: string; intent: string; model?: string }> {
@@ -74,4 +78,11 @@ const API_BASE = (globalThis as { __SUPEREDU_API__?: string }).__SUPEREDU_API__ 
 /** 产物预览地址：文件名由服务端事件给出（ArtifactRef.fileName），前端不猜路径 */
 export function artifactUrl(fileName: string): string {
   return API_BASE + '/artifacts/' + encodeURIComponent(fileName) + '/raw';
+}
+
+/* ------------------------------------------------ 内核能力目录 */
+
+/** 学生端 Agent 与教师端同一套内核：工具、通道、分级都从这份目录来；学生侧只拿学习 Agent 那一份 */
+export function fetchCapabilities(platform?: NonNullable<CapabilityCatalog['platform']>): Promise<CapabilityCatalog> {
+  return api.get('/meta/capabilities' + (platform ? '?platform=' + encodeURIComponent(platform) : ''));
 }

@@ -4,12 +4,10 @@
       <template #actions><slot name="topbar-actions" /></template>
     </AppTopBar>
     <AppSidebar :groups="navGroups" :user="user" :collapsed="collapsed">
-      <template #sessions><slot name="sidebar-sessions" /></template>
+      <template v-if="$slots['sidebar-partners']" #partners><slot name="sidebar-partners" /></template>
+      <template v-if="$slots['sidebar-sessions']" #sessions><slot name="sidebar-sessions" /></template>
     </AppSidebar>
     <main class="shell__main"><slot /></main>
-    <aside v-if="$slots.context" class="shell__context" :class="{ 'shell__context--hidden': !contextOpen }">
-      <slot name="context" />
-    </aside>
   </div>
 </template>
 
@@ -27,9 +25,9 @@ const props = withDefaults(defineProps<{
 }>(), { storageKey: 'superedu-sidebar' });
 
 const collapsed = ref(readCollapsed());
-const contextOpen = ref(true);
 
 function readCollapsed(): boolean {
+  if (window.innerWidth < 1000) return true;
   try { return localStorage.getItem(props.storageKey) === '1'; } catch { return false; }
 }
 function toggle(): void {
@@ -44,14 +42,10 @@ function toggle(): void {
   grid-template-columns: var(--layout-sidebar) minmax(0, 1fr);
   grid-template-rows: var(--layout-topbar) minmax(0, 1fr);
   grid-template-areas: "top top" "side main";
-  background: var(--color-bg);
+  background-color: var(--color-bg);
+  background-image: var(--color-ambient-glow);
+  background-repeat: no-repeat;
 }
 .shell--collapsed { grid-template-columns: var(--layout-sidebar-collapsed) minmax(0, 1fr); }
 .shell__main { grid-area: main; min-width: 0; min-height: 0; overflow-y: auto; }
-.shell__context {
-  grid-area: main; justify-self: end; width: var(--layout-context-panel);
-  border-left: 1px solid var(--color-border); background: var(--color-bg-elevated);
-  overflow-y: auto;
-}
-.shell__context--hidden { display: none; }
 </style>

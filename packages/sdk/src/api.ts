@@ -9,7 +9,8 @@ export class ApiError extends Error {
   path: string;
 
   constructor(status: number, path: string, detail: string) {
-    super('API ' + status + ' ' + path + (detail ? '：' + detail : ''));
+    // 有服务端说明就直接用它（界面展示给用户的是人话）；没有才退化成「API 500 /path」这种定位信息
+    super(detail || 'API ' + status + ' ' + path);
     this.name = 'ApiError';
     this.status = status;
     this.path = path;
@@ -28,11 +29,17 @@ function notifyUnauthorized(path: string): void {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(BASE + path, {
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    ...init,
-  });
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, {
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      ...init,
+    });
+  } catch {
+    // 连不上后端（进程没起、端口被占、代理断开）：说清是环境问题，别让界面只报「登录失败」
+    throw new ApiError(0, path, '连不上后端服务：请先运行 npm run dev（或 npm run dev:api）');
+  }
   if (!res.ok) {
     // 服务端的 message 比「API 403」有用得多：把它带进异常，让界面能如实告诉用户被拒的原因
     let detail = '';
@@ -44,7 +51,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     // 认证类接口自身的 401 是正常结果（未登录/口令错），不广播「会话过期」；业务接口的 401 才广播
     if (res.status === 401 && !path.startsWith('/auth/')) notifyUnauthorized(path);
-    throw new ApiError(res.status, path, detail);
+    throw new ApiError(res.status, path, detail || (res.status >= 500 ? '后端服务未响应：请确认 npm run dev:api 仍在运行' : ''));
   }
   return (await res.json()) as T;
 }
@@ -53,6 +60,8 @@ export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined }),
+  patch: <T>(path: string, body?: unknown) =>
+    request<T>(path, { method: 'PATCH', body: body ? JSON.stringify(body) : undefined }),
 };
 
 /** 订阅任务事件流；返回取消函数。断线续传使用 lastEventId。Cookie 由浏览器同源自动携带。 */

@@ -1,134 +1,297 @@
-<!-- 比赛 Agent 工作台：信息源 → 采集 → 时间线/赛程线 → 文件中心；每条信息都带来源与原文证据 -->
 <template>
-  <AppPage :title="PAGE_TITLE" :description="PAGE_DESC">
+  <AgentChat
+    title="竞赛 Agent"
+    subtitle="赛程时间线 · 规程要点 · 联网检索"
+    initial="赛"
+    :centered="!started"
+    :follow="task.state.events.length"
+    drawer-available
+    drawer-width="380px"
+    v-model:drawer-open="drawerOpen"
+    drawer-title="赛程与信息源"
+  >
     <template #actions>
-      <AppTag :tone="busy ? 'primary' : 'neutral'">{{ busy ? '采集中' : statusText }}</AppTag>
-      <AppButton size="sm" :disabled="busy || !sources.length" @click="runCollect()">采集全部</AppButton>
+      <AppTag :tone="nodes.length ? 'neutral' : 'warning'">{{ nodes.length ? nodes.length + ' 个节点' : '待采集' }}</AppTag>
+      <AppButton size="sm" variant="ghost" @click="sourceOpen = true">信息源</AppButton>
+      <AppButton v-if="active" size="sm" variant="ghost" @click="task.cancel()">停止</AppButton>
+      <AppButton v-if="started" size="sm" variant="ghost" @click="newChat">新对话</AppButton>
     </template>
 
-    <p v-if="error" class="banner">{{ error }}</p>
-    <p v-if="notice" class="notice">{{ notice }}</p>
+    <template v-if="!started">
+      <AgentStage
+        name="竞赛 Agent"
+        initial="赛"
+        :tagline="TAGLINE"
+        :suggestions="SUGGESTIONS"
+        @pick="fill"
+      />
+    </template>
 
-    <div class="layout">
-      <div class="layout__main">
-        <SourcePanel :sources="sources" :busy="busy" @add="onAdd" @collect="runCollect" />
-        <TimelinePanel :nodes="nodes" :groups="groups" :needs-review="needsReview" />
-      </div>
-      <aside class="layout__side">
-        <AppCard title="采集概览">
-          <ul class="stats">
-            <li><span>信息源</span><strong>{{ sources.length }}</strong></li>
-            <li><span>可确认节点</span><strong>{{ nodes.length }}</strong></li>
-            <li><span>待确认年份</span><strong>{{ needsReview }}</strong></li>
-            <li><span>上次采集</span><strong>{{ lastRunAt ? lastRunAt.slice(0, 16).replace('T', ' ') : '未采集' }}</strong></li>
-          </ul>
-          <p class="hint">最近一次采集结果：{{ runText }}</p>
-        </AppCard>
-        <FilePanel :files="files" :remote="remote" @upload="onUpload" />
-      </aside>
-    </div>
-  </AppPage>
+    <template v-else>
+      <AgentThread :input="thread" @preview="noopArtifact" @download="noopArtifact" />
+      <AgentApprovalCard v-if="task.state.approval" :approval="task.state.approval" @decide="task.decide" />
+      <p v-if="runline" class="runline"><span class="runline__dot" />{{ runline }}</p>
+    </template>
+
+    <template #composer>
+      <AgentComposer
+        ref="composer" :model="modelLabel" :workspace="workspace"
+        :sandbox="sandbox" :busy="active" :placeholder="PLACEHOLDER" options-label="采集口径"
+        @submit="onSubmit" @update:sandbox="sandbox = $event"
+        :catalog="capabilities" :catalog-error="capabilityError"
+      >
+        <template #options>
+          <div class="note">
+            <p>只认官方页面与官方原文；抽不到日期就标「待核对」，不做推测。</p>
+            <p>右侧检索结果只是候选入口，加入后立即真抓一次，抓不到不装成功。</p>
+            <p v-if="lastRunText">上次采集：{{ lastRunText }}</p>
+          </div>
+        </template>
+      </AgentComposer>
+    </template>
+
+    <template #drawer>
+      <SidePanel
+        :nodes="nodes"
+        :needs-review="needsReview"
+        :last-run-at="lastRunAt"
+        :busy="busy"
+        @open="previewing = $event"
+        @collect="runCollect()"
+        @changed="onSidebarMessage"
+        @ask="fill"
+      />
+    </template>
+  </AgentChat>
+
+  <NodePreview v-if="previewing" :node="previewing" @close="previewing = null" />
+  <SourceDrawer
+    v-if="sourceOpen"
+    :presets="presets"
+    :preset-scopes="presetScopes"
+    :preset-msg="presetMsg"
+    :busy="busy"
+    :sources="sources"
+    :groups="groups"
+    :broken-sources="brokenSources"
+    :files="files"
+    :remote="remote"
+    :run-text="runText"
+    :error="error"
+    @close="sourceOpen = false"
+    @import="onImportPresets"
+    @add="onAdd"
+    @collect="runCollect"
+    @retry="runCollect"
+    @upload="onUpload"
+  />
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import { AppButton, AppCard, AppPage, AppTag } from '@superedu/ui';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import {
-  addCompSource, collectCompSources, fetchCompFiles, fetchCompSources, fetchCompTimeline, uploadCompFile,
-  type CompFile, type CompNode, type CompRemoteFile, type CompSource,
+  AgentApprovalCard, AgentChat, AgentComposer, AgentStage, AgentThread,
+  AppButton, AppTag, runningLabel, type StageSuggestion, type TranscriptInput,
+  useCapabilityCatalog,
+} from '@superedu/ui';
+import type { ArtifactRef } from '@superedu/sdk';
+import {
+  addCompSource, collectCompSources, fetchCompFiles, fetchCompPresets, fetchCompSources, fetchCompTimeline,
+  fetchHealth, fetchWorkspace, importCompPresets, uploadCompFile,
+  type CompFile, type CompNode, type CompPreset, type CompRemoteFile, type CompSource,
+  fetchCapabilities,
 } from '../../app/api-client.ts';
-import FilePanel from './components/FilePanel.vue';
-import SourcePanel from './components/SourcePanel.vue';
-import TimelinePanel from './components/TimelinePanel.vue';
+/** 内核相同：工具、通道、分级都来自同一份目录 */
+const { catalog: capabilities, error: capabilityError } = useCapabilityCatalog(() => fetchCapabilities('competition'));
+import { useAgentTask } from '../../shared/useAgentTask.ts';
+import NodePreview from './components/side/NodePreview.vue';
+import SourceDrawer from './components/side/SourceDrawer.vue';
+import SidePanel from './components/side/SidePanel.vue';
 
-const PAGE_TITLE = '比赛 Agent · 赛事信息中枢';
-const PAGE_DESC = '登记官方页面或粘贴官方原文 → 采集抽取带证据的赛程节点 → 生成时间线/赛程线 → 规程文件预览下载；抽不到就如实显示缺口。';
+const TAGLINE = '给我一句目标：我去官方入口铺源采集、抽取带证据的赛程节点，再落成时间轴与规程文件。';
+const PLACEHOLDER = '例如：铺开官方信息源，采集省赛的赛程与报名时间，生成时间轴';
+const SUGGESTIONS: StageSuggestion[] = [
+  { label: '铺开官方信息源并采集赛程', prompt: '铺开官方信息源，采集省赛的赛程与报名时间，生成时间轴', icon: 'globe' },
+  { label: '核对报名截止与待确认项', prompt: '核对已采集赛程里的报名时间和截止时间，把有疑问的节点标成待核对', icon: 'shield' },
+  { label: '汇总规程要点成一份简报', prompt: '汇总规程要点，产出一份赛事简报文件放在工作区', icon: 'clipboard' },
+  { label: '列出已登记源最近采集状态', prompt: '列出当前已登记的赛事信息源，说明每个源最近的采集状态', icon: 'search' },
+];
 
+const route = useRoute();
+const task = useAgentTask();
 const sources = ref<CompSource[]>([]);
 const nodes = ref<CompNode[]>([]);
-const groups = ref<Record<string, number>>({});
-const needsReview = ref(0);
-const lastRunAt = ref<string | null>(null);
 const files = ref<CompFile[]>([]);
 const remote = ref<CompRemoteFile[]>([]);
-const busy = ref(false);
+const presets = ref<CompPreset[]>([]);
+const presetScopes = ref<string[]>([]);
+const presetMsg = ref('');
+const groups = ref<Record<string, number>>({});
+const needsReview = ref(0);
+const lastRunAt = ref('');
 const error = ref('');
-const notice = ref('');
-const runText = ref('尚未执行采集');
+const runText = ref('');
+const workspace = ref('');
+const modelLabel = ref('');
+const sandbox = ref<'read-only' | 'workspace-write'>('workspace-write');
+const lastPrompt = ref('');
+const drawerOpen = ref(true);
+const sourceOpen = ref(false);
+const previewing = ref<CompNode | null>(null);
+const composer = ref<{ fill: (text: string) => void } | null>(null);
 
-const statusText = computed(() => (sources.value.length ? '已登记 ' + sources.value.length + ' 个源' : '待登记信息源'));
+const started = computed(() => Boolean(task.state.taskId));
+const collecting = ref(false);
+const active = computed(() => task.state.busy || task.state.status === 'running' || task.state.status === 'awaiting_approval');
+const busy = computed(() => active.value || collecting.value);
+const brokenSources = computed(() => sources.value.filter((s) => s.lastStatus === 'failed'));
+const lastRunText = computed(() => (lastRunAt.value ? lastRunAt.value.slice(0, 16).replace('T', ' ') : '未采集'));
+
+const stageText = computed(() => {
+  const hints = task.state.events.filter((event) => event.type === 'thinking.hint');
+  const last = hints[hints.length - 1];
+  return last && last.type === 'thinking.hint' ? last.stage : '';
+});
+const thread = computed<TranscriptInput>(() => ({
+  prompt: lastPrompt.value,
+  output: task.state.output,
+  summary: task.state.summary,
+  events: task.state.events,
+  plan: task.state.plan,
+  artifacts: task.state.artifacts,
+  citations: task.state.citations,
+  status: task.state.status,
+  error: task.state.error,
+  busy: active.value,
+  stage: stageText.value,
+}));
+const runline = computed(() => (active.value ? runningLabel(thread.value) : ''));
+
+function fill(text: string): void {
+  composer.value?.fill(text);
+}
+/** 对话里的产物按钮只负责把信息源抽屉打开：产品件的预览入口归右侧时间线 */
+function noopArtifact(artifact: ArtifactRef): void {
+  void artifact;
+  sourceOpen.value = true;
+}
+
+function onSidebarMessage(message: string): void {
+  runText.value = message;
+  void refresh();
+}
+
+async function onSubmit(payload: { prompt: string; sandbox: 'read-only' | 'workspace-write' }): Promise<void> {
+  sandbox.value = payload.sandbox;
+  lastPrompt.value = payload.prompt;
+  error.value = '';
+  await task.start({ platform: 'competition', prompt: payload.prompt, kbBaseIds: [], sandbox: payload.sandbox });
+  if (task.state.status === 'completed') await refresh().catch(() => undefined);
+}
+
+function newChat(): void {
+  task.reset();
+  lastPrompt.value = '';
+}
 
 async function refresh(): Promise<void> {
   const [src, timeline, fileList] = await Promise.all([fetchCompSources(), fetchCompTimeline(), fetchCompFiles()]);
   sources.value = src.items;
-  lastRunAt.value = src.lastRunAt;
-  nodes.value = timeline.nodes;
+  lastRunAt.value = src.lastRunAt ?? '';
   groups.value = timeline.groups;
   needsReview.value = timeline.needsReview;
+  nodes.value = timeline.nodes;
   files.value = fileList.items;
   remote.value = fileList.remote;
 }
 
-async function runCollect(sourceId?: string): Promise<void> {
-  busy.value = true;
-  error.value = '';
-  notice.value = '';
+async function runCollect(sourceId?: string | unknown): Promise<void> {
+  const id = typeof sourceId === 'string' ? sourceId : undefined;
+  collecting.value = true;
+  runText.value = '采集中…';
   try {
-    const result = await collectCompSources({ ...(sourceId ? { sourceId } : {}), withFiles: true });
-    runText.value = '成功 ' + result.okSources + ' 个源，新增 ' + result.addedNodes + ' 个节点' +
-      (result.failedSources ? '，失败 ' + result.failedSources + ' 个源（详见信息源列表）' : '') +
-      (result.addedAttachments ? '，下载附件 ' + result.addedAttachments + ' 个' : '');
-    if (!result.okSources) error.value = '本轮所有信息源都采集失败：请检查网络或地址后重试，暂无新数据。';
+    const result = await collectCompSources(id ? { sourceId: id } : {});
+    runText.value = '成功 ' + result.okSources + ' 个源，新增 ' + result.addedNodes + ' 个节点';
     await refresh();
   } catch (err) {
-    error.value = '采集请求失败：' + (err instanceof Error ? err.message : String(err));
+    runText.value = '采集失败：' + (err instanceof Error ? err.message : String(err));
   } finally {
-    busy.value = false;
+    collecting.value = false;
   }
 }
 
 async function onAdd(payload: { name: string; kind: 'http' | 'local'; url?: string; text?: string }): Promise<void> {
-  error.value = '';
   try {
     await addCompSource(payload);
-    notice.value = '已登记信息源：' + payload.name + '，点「采集」即可抓取并抽取节点。';
     await refresh();
   } catch (err) {
-    error.value = '登记失败：' + (err instanceof Error ? err.message : String(err));
+    error.value = '登记信息源失败：' + (err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function onImportPresets(ids: string[]): Promise<void> {
+  try {
+    const result = await importCompPresets(ids);
+    presetMsg.value = '新增 ' + result.added.length + ' 个，跳过 ' + result.skipped.length + ' 个';
+    await refresh();
+    await loadPresets();
+  } catch (err) {
+    presetMsg.value = '导入失败：' + (err instanceof Error ? err.message : String(err));
   }
 }
 
 async function onUpload(payload: { name: string; text: string }): Promise<void> {
-  error.value = '';
   try {
-    const saved = await uploadCompFile(payload.name, payload.text);
-    notice.value = '文件已保存：' + saved.name + '（SHA-256 ' + saved.sha256.slice(0, 12) + '…）';
+    await uploadCompFile(payload.name, payload.text);
     await refresh();
   } catch (err) {
-    error.value = '文件保存失败：' + (err instanceof Error ? err.message : String(err));
+    error.value = '上传失败：' + (err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function loadPresets(): Promise<void> {
+  try {
+    const list = await fetchCompPresets();
+    presets.value = list.items;
+    presetScopes.value = list.scopes;
+  } catch {
+    presets.value = [];
   }
 }
 
 onMounted(async () => {
+  const initial = typeof route.query.prompt === 'string' ? route.query.prompt : '';
+  if (initial) composer.value?.fill(initial);
+  /** 宽屏常驻时间线（查时间是这个模块的主动作）；窄屏先收起，点顶部按钮再展开 */
+  drawerOpen.value = window.innerWidth >= 1120;
+  try {
+    const info = await fetchWorkspace();
+    workspace.value = info.workspace;
+  } catch {
+    workspace.value = '';
+  }
+  try {
+    const health = await fetchHealth();
+    modelLabel.value = health.model;
+  } catch {
+    modelLabel.value = '';
+  }
+  await loadPresets();
   try {
     await refresh();
   } catch (err) {
-    error.value = '加载失败：' + (err instanceof Error ? err.message : String(err)) + '（请确认服务已启动：npm run dev:api）';
+    error.value = '加载失败：' + (err instanceof Error ? err.message : String(err));
   }
 });
+
+onBeforeUnmount(() => task.dispose());
 </script>
 
 <style scoped>
-.layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: var(--space-6); align-items: start; }
-@media (max-width: 1080px) { .layout { grid-template-columns: minmax(0, 1fr); } }
-.layout__main { display: grid; gap: var(--space-4); min-width: 0; }
-.layout__side { display: grid; gap: var(--space-4); position: sticky; top: var(--space-4); }
-.banner { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--color-code-bg);
-  color: var(--color-danger); font-size: var(--font-size-sm); }
-.notice { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--color-primary-soft);
-  color: var(--color-text); font-size: var(--font-size-sm); }
-.stats { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.stats li { display: flex; justify-content: space-between; font-size: var(--font-size-sm); }
-.stats span { color: var(--color-text-secondary); }
-.hint { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
+.runline { display: flex; align-items: center; gap: 8px; max-width: 760px; margin: 0 auto; padding: 6px 0 2px; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
+.runline__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); animation: pulse 1.1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.note p { margin: 0 0 4px; font-size: var(--font-size-xs); color: var(--color-text-tertiary); line-height: 1.6; }
+
 </style>

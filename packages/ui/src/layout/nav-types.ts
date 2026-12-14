@@ -7,6 +7,7 @@ export interface NavItemShape {
   icon: IconName;
   to: string;
   badge?: string;
+  primary?: boolean;
 }
 
 export interface NavGroupShape {

@@ -1,17 +1,44 @@
-/** 会话上下文（M1 接入后端后改为按登录态拉取；当前为脚手架演示数据） */
-import type { SidebarUserShape } from '@superedu/ui';
+/** 最近任务会话：直接从服务端 /api/v1/tasks 拉取真实任务，不再写死假历史 */
+import { ref } from 'vue';
+import { fetchTasks } from '@superedu/sdk';
 
-export const currentUser: SidebarUserShape = {
-  name: '陈老师',
-  subLabel: '教师 · 信息工程学院',
-  unread: 2,
+export interface RecentSession { id: string; title: string; platformLabel: string; time: string; to: string }
+
+export const recentSessions = ref<RecentSession[]>([]);
+
+const ROUTE_MAP: Record<string, string> = {
+  teaching: '/teaching',
+  office: '/office',
+  competition: '/competition',
+  study: '/teaching',
+};
+const LABEL_MAP: Record<string, string> = {
+  teaching: '教学',
+  office: '办公',
+  competition: '竞赛',
+  study: '助学',
 };
 
-export interface RecentSession { id: string; title: string; time: string; to: string }
+function relativeTime(ts?: number): string {
+  if (!ts) return '';
+  const diff = Math.max(0, Math.round((Date.now() - ts) / 60_000));
+  if (diff < 1) return '刚刚';
+  if (diff < 60) return diff + ' 分钟前';
+  if (diff < 1440) return Math.round(diff / 60) + ' 小时前';
+  return Math.round(diff / 1440) + ' 天前';
+}
 
-export const recentSessions: RecentSession[] = [
-  { id: 's1', title: '《数据结构》第 6 章备课', time: '17 分钟前', to: '/' },
-  { id: 's2', title: '教务系统材料填报', time: '1 小时前', to: '/office' },
-  { id: 's3', title: '2026 省赛赛道信息整理', time: '昨天', to: '/competition' },
-  { id: 's4', title: '期末试卷组卷', time: '2 天前', to: '/artifacts' },
-];
+export async function refreshSessions(): Promise<void> {
+  try {
+    const res = await fetchTasks();
+    recentSessions.value = res.items.slice(0, 12).map((t) => ({
+      id: t.id,
+      title: (t.prompt || t.intent || '未命名任务').slice(0, 26),
+      platformLabel: LABEL_MAP[t.platform] ?? '任务',
+      time: relativeTime(t.updatedAt),
+      to: (ROUTE_MAP[t.platform] ?? '/teaching') + '?taskId=' + encodeURIComponent(t.id),
+    }));
+  } catch {
+    recentSessions.value = [];
+  }
+}

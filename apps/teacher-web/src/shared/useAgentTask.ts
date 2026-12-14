@@ -3,6 +3,7 @@ import { computed, reactive } from 'vue';
 import type { AgentEvent, ArtifactRef, Citation, PlanStep, RiskLevel, TaskStatus } from '@superedu/sdk';
 import { cancelTask, decideApproval, submitTask, subscribeTaskEvents } from '../app/api-client.ts';
 import type { ApprovalDecision, SubmitInput } from '../app/api-client.ts';
+import { submitOptions } from '@superedu/ui';
 
 export interface ApprovalView { approvalId: string; level: RiskLevel; action: string; preview: string }
 
@@ -96,7 +97,7 @@ export function useAgentTask() {
     reset();
     state.busy = true;
     try {
-      const created = await submitTask(input);
+      const created = await submitTask({ ...submitOptions(), ...input });
       state.taskId = created.taskId;
       state.model = created.model ?? '';
       unsubscribe = subscribeTaskEvents(created.taskId, apply);
@@ -132,5 +133,5 @@ export function useAgentTask() {
 
   const active = computed(() => !TERMINAL.includes(state.status));
 
-  return { state, active, start, decide, cancel, dispose };
+  return { state, active, start, decide, cancel, reset, dispose };
 }

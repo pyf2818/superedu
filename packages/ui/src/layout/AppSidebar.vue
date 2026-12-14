@@ -1,8 +1,13 @@
 <template>
   <aside class="side" :class="{ 'side--collapsed': collapsed }">
-    <nav class="side__nav"><AppNavList :groups="groups" :collapsed="collapsed" /></nav>
-    <div class="side__extra">
-      <slot name="sessions" />
+    <div class="side__scroll">
+      <nav class="side__nav"><AppNavList :groups="groups" :collapsed="collapsed" /></nav>
+      <div v-if="!collapsed && $slots.partners" class="side__section">
+        <slot name="partners" />
+      </div>
+      <div v-if="!collapsed && $slots.sessions" class="side__section">
+        <slot name="sessions" />
+      </div>
     </div>
     <div class="side__foot"><AppUserCard :user="user" :collapsed="collapsed" /></div>
   </aside>
@@ -23,7 +28,8 @@ withDefaults(defineProps<{ groups: NavGroupShape[]; user: SidebarUserShape; coll
   grid-area: side; display: flex; flex-direction: column; min-height: 0;
   background: var(--color-sidebar); border-right: 1px solid var(--color-border);
 }
-.side__nav { flex: none; padding: var(--space-2) var(--space-2) var(--space-3); overflow-y: auto; }
-.side__extra { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-2) var(--space-2); }
+.side__scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
+.side__nav { flex: none; }
+.side__section { flex: none; border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
 .side__foot { flex: none; border-top: 1px solid var(--color-border); }
 </style>

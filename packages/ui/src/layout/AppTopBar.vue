@@ -47,16 +47,26 @@ function themeLabel(m: ThemeMode): string { return LABELS[m]; }
 .top {
   grid-area: top; display: flex; align-items: center; justify-content: space-between;
   gap: var(--space-4); padding: 0 var(--space-4);
-  background: var(--color-bg-elevated); border-bottom: 1px solid var(--color-border);
+  background: var(--color-glass-surface);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--color-border);
+  z-index: 20;
 }
-.top__brand { display: flex; align-items: center; gap: var(--space-2); }
+.top__brand { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .top__mark {
-  display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0; flex: none;
   border: 0; border-radius: var(--radius-sm); background: var(--color-primary);
   color: var(--color-on-primary); font-size: var(--font-size-xs); cursor: pointer;
 }
-.top__name { font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
-.top__actions { display: flex; align-items: center; gap: var(--space-2); }
+/* 窗口窄时品牌名截断而不是折成三行：顶栏高度是固定的 48px，折行会顶穿 */
+.top__name {
+  font-size: var(--font-size-base); font-weight: var(--font-weight-semibold);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto;
+}
+/* 窗口窄到放不下品牌名时整块隐去，留个 logo 就够了；挤成省略号反而更难看 */
+@media (max-width: 900px) { .top__name { display: none; } }
+.top__actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 .theme { display: flex; gap: 2px; padding: 2px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-full); }
 .theme__btn {
   display: grid; place-items: center; width: 26px; height: 22px;

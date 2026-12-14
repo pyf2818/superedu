@@ -1,32 +1,30 @@
-/** 学生端导航：仅有助学与公开信息能力（不含备课、办公、电脑控制） */
+/** 学生端导航：三大区 + 系统。助学 Studio 是唯一学习入口，资料/练习/报告归到「资料与成长」 */
 import type { NavGroupShape } from '@superedu/ui';
 
-export const brand = { mark: '学', name: '教学工作站 · 学生端' };
+export const brand = { mark: '学', name: '教学工作站 · 学生端', badge: '助学' };
 
 export const navGroups: NavGroupShape[] = [
   {
     key: 'study',
-    label: '学习',
+    label: 'AI 助学',
     items: [
-      { key: 'home', label: '提问', icon: 'nib', to: '/' },
+      { key: 'studio', label: '助学 Studio', icon: 'lightbulb', to: '/', primary: true },
       { key: 'classroom', label: '我的课堂', icon: 'book', to: '/classroom' },
-      { key: 'tutor', label: '学习对话', icon: 'lightbulb', to: '/tutor' },
-      { key: 'visual', label: '可视化讲解', icon: 'play', to: '/visual' },
-      { key: 'practice', label: '练习与错题', icon: 'clipboard', to: '/practice' },
     ],
   },
   {
-    key: 'resources',
-    label: '我的资源',
+    key: 'growth',
+    label: '资料与成长',
     collapsible: true,
     items: [
       { key: 'materials', label: '我的资料', icon: 'folder', to: '/materials' },
+      { key: 'practice', label: '练习与错题', icon: 'clipboard', to: '/practice' },
       { key: 'report', label: '学习报告', icon: 'chart', to: '/report' },
     ],
   },
   {
     key: 'public',
-    label: '公开信息',
+    label: '赛事与广场',
     collapsible: true,
     items: [
       { key: 'competition', label: '比赛信息', icon: 'trophy', to: '/competition' },

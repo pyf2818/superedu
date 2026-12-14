@@ -20,12 +20,13 @@
                 <span class="base__name">{{ base.name }}</span>
                 <span class="base__meta">{{ base.expanded ? '收起文档' : '查看 ' + base.docs.length + ' 份文档' }}</span>
               </button>
-              <ul v-if="base.expanded" class="docs">
-                <li v-for="doc in base.docs" :key="doc.id" class="doc">
+              <div v-if="base.expanded" class="docs">
+                <div v-for="doc in base.docs" :key="doc.id" class="doc">
                   <span class="doc__title">{{ doc.title }}</span>
                   <span class="doc__meta">{{ doc.size }} 字</span>
-                </li>
-              </ul>
+                  <AppButton size="sm" variant="ghost" @click="askDoc(base, doc)">进入助学</AppButton>
+                </div>
+              </div>
             </li>
           </ul>
         </li>
@@ -37,6 +38,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { AppButton, AppCard, AppPage } from '@superedu/ui';
 import { fetchKbBases, fetchKbDocs, type KbBase, type KbDocSummary } from '@superedu/sdk';
 
@@ -80,6 +82,14 @@ async function load(): Promise<void> {
   } finally {
     busy.value = false;
   }
+}
+
+const router = useRouter();
+function askDoc(base: KbBase, doc: KbDocSummary): void {
+  void router.push({
+    path: '/',
+    query: { prompt: '请结合老师公开资料《' + base.name + ' / ' + doc.title + '》为我讲解核心概念，并出一个交互演示或自测题' },
+  });
 }
 
 function toggle(baseId: string): void {

@@ -1,6 +1,6 @@
 /** 后端访问封装：只做路径与类型映射，不含 UI 状态；协议类型一律来自 @superedu/sdk */
 import { api, subscribeTaskEvents } from '@superedu/sdk';
-import type { AgentEvent, ArtifactRef, PlanStep, Platform, RiskLevel, TaskStatus } from '@superedu/sdk';
+import type { AgentEvent, ArtifactRef, CapabilityCatalog, PlanStep, Platform, RiskLevel, TaskStatus } from '@superedu/sdk';
 
 export { subscribeTaskEvents };
 export type { AgentEvent };
@@ -29,6 +29,10 @@ export interface SubmitInput {
   attachments?: string[];
   planApprovalRequired?: boolean;
   sandbox?: 'read-only' | 'workspace-write' | 'full-access';
+  /** 多智能体协作开关：不填由服务端按任务复杂度决定 */
+  multiAgent?: boolean;
+  /** 模型推理强度 */
+  reasoningEffort?: 'low' | 'medium' | 'high';
 }
 
 /** 数据文件（办公 Agent 的输入源表）：只走文本通道，不做二进制上传 */
@@ -38,9 +42,48 @@ export function fetchInputFiles(): Promise<{ items: InputFile[]; dir: string }> 
   return api.get('/inputs');
 }
 
+/* ------------------------------------------------------ 工作区文件编辑器（办公右侧板） */
+
+export type DocKind = 'sheet' | 'text' | 'doc' | 'html';
+
+export interface DocMeta {
+  name: string;
+  kind: DocKind;
+  ext: string;
+  size: number;
+  updatedAt: string;
+  editable: boolean;
+}
+
+export interface DocView extends DocMeta {
+  /** sheet：二维表；text/html/doc：原文（doc 为 Markdown 回写口径） */
+  grid?: string[][];
+  text?: string;
+  sheetName?: string;
+  note?: string;
+}
+
+export interface DocSaveResult { name: string; kind: DocKind; size: number; updatedAt: string }
+
+export function fetchDocs(): Promise<{ items: DocMeta[]; count: number }> {
+  return api.get('/docs');
+}
+
+export function fetchDoc(name: string): Promise<{ item: DocView }> {
+  return api.get('/docs/item?name=' + encodeURIComponent(name));
+}
+
+export function saveDoc(input: { name: string; text?: string; grid?: string[][]; sheetName?: string }): Promise<{
+  item: DocSaveResult; note: string;
+}> {
+  return api.post('/docs/save', input);
+}
+
 export function uploadInputFile(name: string, text: string): Promise<InputFile & { overwritten: boolean }> {
   return api.post('/inputs/files', { name, text });
 }
+
+export * from './api-library.ts';
 
 /* ------------------------------------------------------ 比赛信息中枢（M4） */
 
@@ -73,8 +116,36 @@ export interface CompRun { sourceId: string; at: string; status: 'ok' | 'failed'
 export interface CompFile { name: string; size: number; updatedAt: string; sha256: string }
 export interface CompRemoteFile { name: string; url: string; status: 'downloaded' | 'pending' | 'failed'; size?: number; sha256?: string; error?: string }
 
+export interface CompPreset {
+  id: string; name: string; url: string; scope: '国家级' | '省级' | '行业' | '国际'; note: string; verified: boolean; imported: boolean;
+}
+
+export function fetchCompPresets(): Promise<{ scopes: string[]; items: CompPreset[] }> {
+  return api.get('/competition/presets');
+}
+
+export function importCompPresets(ids: string[]): Promise<{
+  added: string[]; skipped: string[]; failed: Array<{ id: string; error: string }>; total: number;
+}> {
+  return api.post('/competition/presets/import', { ids });
+}
+
 export function fetchCompSources(): Promise<{ items: CompSource[]; lastRunAt: string | null; runs: CompRun[] }> {
   return api.get('/competition/sources');
+}
+
+export interface CompSearchHit {
+  title: string;
+  url: string;
+  snippet: string;
+  host: string;
+  /** 命中官方域名后缀（gov.cn / edu.cn / org）时为 true，界面据此置顶并加标记 */
+  official: boolean;
+}
+
+/** 联网检索：服务端抓公开搜索页并解析，返回候选入口，不代替人做确认 */
+export function searchCompSources(query: string): Promise<{ query: string; hits: CompSearchHit[]; note: string }> {
+  return api.post('/competition/search', { query });
 }
 
 export function addCompSource(input: { name: string; kind: 'http' | 'local'; url?: string; text?: string }): Promise<{ source: CompSource }> {
@@ -129,7 +200,20 @@ export function fetchKbBases(): Promise<{ items: KbBase[]; stats: KbStats }> {
   return api.get('/kb/bases');
 }
 
-export interface HealthInfo { ok: boolean; model: string; kb: KbStats }
+export interface HealthInfo {
+  ok: boolean;
+  model: string;
+  kb: KbStats;
+  /** 模型是否真的可用：界面据此决定放不放行，而不是靠猜（后端 /health 一定会带这一段） */
+  modelState?: { ready: boolean; label: string; hint?: string };
+}
+
+/** 当前身份真正落盘的工作区：游客拿到的是试用沙箱，界面标签必须说清是哪一个 */
+export interface WorkspaceInfo { workspace: string; trial: boolean }
+
+export function fetchWorkspace(): Promise<WorkspaceInfo> {
+  return api.get('/meta/workspace');
+}
 
 export function fetchHealth(): Promise<HealthInfo> {
   return api.get('/health');
@@ -141,64 +225,9 @@ const API_BASE = (globalThis as { __SUPEREDU_API__?: string }).__SUPEREDU_API__ 
 export function artifactUrl(fileName: string): string {
   return API_BASE + '/artifacts/' + encodeURIComponent(fileName) + '/raw';
 }
-/* ------------------------------------------------ 电脑控制驾驶舱（M7 第二批） */
+/* ------------------------------------------------ 内核能力目录 */
 
-export interface CockpitEntry { id: string; label: string; kind: 'app' | 'site'; note: string }
-export interface CockpitLevel { level: RiskLevel; label: string; confirm: boolean }
-
-/** 能力边界：白名单、禁止项、分级与通道状态都由服务端给出，前端只展示不判断 */
-export interface CockpitConfig {
-  apps: CockpitEntry[];
-  sites: CockpitEntry[];
-  blocked: string[];
-  channel: 'connected' | 'not_connected';
-  levels: CockpitLevel[];
-  note: string;
-}
-
-export interface CockpitPlanSummary { file: string; goal: string; steps: number; approvals: number; at: number }
-
-export interface CockpitStep {
-  id: string;
-  title: string;
-  action: { kind: string; target: string; summary: string };
-  level: RiskLevel;
-  reason: string;
-  expected: string;
-  needsApproval: boolean;
-}
-
-export interface CockpitPlan {
-  goal: string;
-  mode: 'demo';
-  steps: CockpitStep[];
-  approvals: number;
-  channel: 'connected' | 'not_connected';
-  note: string;
-}
-
-export interface CockpitDecision {
-  recorded: boolean;
-  decision: 'approve' | 'reject';
-  planFile: string;
-  steps: number;
-  executed: boolean;
-  channel: 'connected' | 'not_connected';
-  message: string;
-}
-
-export function fetchCockpitConfig(): Promise<CockpitConfig> {
-  return api.get('/cockpit/config');
-}
-
-export function fetchCockpitPlans(): Promise<{ items: CockpitPlanSummary[]; count: number }> {
-  return api.get('/cockpit/plans');
-}
-
-export function fetchCockpitPlan(file: string): Promise<CockpitPlan> {
-  return api.get('/cockpit/plans/' + encodeURIComponent(file));
-}
-
-export function decideCockpit(planFile: string, decision: 'approve' | 'reject'): Promise<CockpitDecision> {
-  return api.post('/cockpit/decisions', { planFile, decision });
+/** 能力面板的数据源：工具、通道、分级都由服务端给出，前端不另写一份「我能做什么」；platform 决定这份目录属于哪个 Agent */
+export function fetchCapabilities(platform?: NonNullable<CapabilityCatalog['platform']>): Promise<CapabilityCatalog> {
+  return api.get('/meta/capabilities' + (platform ? '?platform=' + encodeURIComponent(platform) : ''));
 }

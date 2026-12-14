@@ -147,4 +147,76 @@ export interface BrowserRunAccepted {
   report: BrowserRunReport | null;
   error: string;
   message: string;
+}// ── 电脑控制通道（M22）：授权在服务端、执行在教师机代理，一次授权只换一次动作 ──
+
+export type ComputerChannelState = 'ready' | 'agent_missing' | 'agent_error' | 'agent_stopped';
+
+export type ComputerInputKind = 'move' | 'click' | 'type' | 'key' | 'wheel';
+
+/** 一条键鼠动作：坐标是屏幕像素；text 走 Unicode 注入，key 只接受白名单单键 */
+export interface ComputerInputAction {
+  kind: ComputerInputKind;
+  x?: number;
+  y?: number;
+  text?: string;
+  key?: string;
+  button?: 'left' | 'right';
+  amount?: number;
+}
+
+export interface ComputerChannelStatus {
+  state: ComputerChannelState;
+  url: string;
+  /** 本机代理当前是否具备键鼠注入能力（非 Windows 为 false） */
+  input: boolean;
+  stopped: boolean;
+  foreground: string;
+  allowKinds: ComputerInputKind[];
+  /** 永久禁止的系统级热键，界面要原样展示，不能藏起来 */
+  blockedKeys: string[];
+  message: string;
+  note?: string;
+}
+
+export interface ComputerPendingAction {
+  id: string;
+  action: ComputerInputAction;
+  /** 授权时锁定的目标窗口标题；执行时前台不符就在代理侧中止 */
+  expectTitle: string;
+  /** 动作指纹：确认执行时必须原样带回，改一个坐标就不认 */
+  fingerprint: string;
+  actor: string;
+  createdAt: number;
+  expiresAt: number;
+  usedAt?: number;
+  outcome?: string;
+}
+
+export interface ComputerAuthorizedAction {
+  pending: ComputerPendingAction;
+  confirmHint: string;
+}
+
+export interface ComputerAgentReply {
+  ok?: boolean;
+  detail?: string;
+  message?: string;
+  error?: string;
+  foreground?: string;
+  evidence?: { path?: string; bytes?: number; size?: string };
+  stopped?: boolean;
+}
+
+export interface ComputerRunResult {
+  ok: boolean;
+  code: string;
+  message: string;
+  pending: ComputerPendingAction;
+  agent: ComputerAgentReply | null;
+}
+
+export interface ComputerStopResult {
+  ok: boolean;
+  message: string;
+  stopped: boolean;
 }
