@@ -22,28 +22,80 @@ interface StreamShape { choices?: Array<{ delta?: DeltaShape; finish_reason?: st
 const REQUEST_TIMEOUT_MS = 60_000;
 const RETRY_STATUSES = new Set([429, 502, 503, 504]);
 
-/** 将内部消息序列化为标准 OpenAI Chat Completions 消息数组，保持 tool_calls ↔ tool_call_id 配对 */
+interface Pairing {
+  /** 下标：可以保留原生 tool_calls 的 assistant 消息 */
+  intact: Set<number>;
+  /** 下标：已被有效 assistant 认领、可保留原生 role=tool 的 tool 消息 */
+  responded: Set<number>;
+}
+
+/**
+ * 按 tool_call_id 精确配对。
+ * OpenAI / DeepSeek / 通义都会强校验「assistant 的每次调用必须有且仅有一条 tool 响应」，
+ * 违反即 400；Ollama 不校验，但会静默失配。压缩剪枝、pi 适配缺 id、模型复用 id 都会制造孤儿。
+ * 只要某条 assistant 有一个调用配不上，整组作废——绝不做「半边降级」，那只会把另一半变成孤儿。
+ */
+function pairToolResponses(messages: ModelMessage[]): Pairing {
+  const byId = new Map<string, number[]>();
+  messages.forEach((m, i) => {
+    if (m.role !== 'tool' || !m.toolCallId) return;
+    const list = byId.get(m.toolCallId) ?? [];
+    list.push(i);
+    byId.set(m.toolCallId, list);
+  });
+
+  const intact = new Set<number>();
+  const responded = new Set<number>();
+  messages.forEach((m, i) => {
+    if (m.role !== 'assistant' || !m.toolCalls?.length) return;
+    const picks: number[] = [];
+    for (const call of m.toolCalls) {
+      const next = (byId.get(call.id) ?? []).find((idx) => !responded.has(idx));
+      if (next === undefined) { picks.length = 0; break; }
+      picks.push(next);
+    }
+    if (!picks.length) return;
+    for (const idx of picks) responded.add(idx);
+    intact.add(i);
+  });
+  return { intact, responded };
+}
+
+/** 将内部消息序列化为标准 OpenAI Chat Completions 消息数组，保证发出的消息满足 tool 配对不变量 */
 export function serializeMessages(messages: ModelMessage[]): Array<Record<string, unknown>> {
-  return messages.map((m) => {
-    if (m.role === 'tool' && m.toolCallId) {
-      return { role: 'tool', tool_call_id: m.toolCallId, content: m.content };
+  const { intact, responded } = pairToolResponses(messages);
+  const out: Array<Record<string, unknown>> = [];
+  messages.forEach((m, i) => {
+    if (m.role === 'assistant' && m.toolCalls?.length) {
+      if (!intact.has(i)) {
+        // 成对降级：调用意图转成文本，模型仍「看得见」刚才想做什么，但不再触发配对校验
+        const calls = m.toolCalls.map((tc) => '- ' + tc.name + ' ' + JSON.stringify(tc.args ?? {})).join('\n');
+        out.push({ role: 'assistant', content: [m.content, '[工具调用已降级为文本]\n' + calls].filter(Boolean).join('\n\n') });
+      } else {
+        out.push({
+          role: 'assistant',
+          content: m.content || null,
+          tool_calls: m.toolCalls.map((tc) => ({
+            id: tc.id,
+            type: 'function',
+            function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) },
+          })),
+        });
+      }
+      return;
     }
     if (m.role === 'tool') {
-      return { role: 'user', content: '[工具结果 ' + (m.name ?? '') + '] ' + m.content };
+      // 只有被有效 assistant 认领的结果才是合法 tool 消息；孤儿/缺 id 一律转文本，避免独立的 tool 角色
+      if (m.toolCallId && responded.has(i)) {
+        out.push({ role: 'tool', tool_call_id: m.toolCallId, content: m.content });
+      } else {
+        out.push({ role: 'user', content: '[工具结果 ' + (m.name ?? '') + '] ' + m.content });
+      }
+      return;
     }
-    if (m.role === 'assistant' && m.toolCalls?.length) {
-      return {
-        role: 'assistant',
-        content: m.content || null,
-        tool_calls: m.toolCalls.map((tc) => ({
-          id: tc.id,
-          type: 'function',
-          function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) },
-        })),
-      };
-    }
-    return { role: m.role, content: m.content };
+    out.push({ role: m.role, content: m.content });
   });
+  return out;
 }
 
 async function sleepMs(ms: number, signal?: AbortSignal): Promise<void> {

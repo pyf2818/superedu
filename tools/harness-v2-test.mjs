@@ -28,6 +28,46 @@ const wire = serializeMessages([
 ok(wire[0].role === 'assistant' && Array.isArray(wire[0].tool_calls) && wire[0].tool_calls[0].id === 'tc-1', '保留 assistant.tool_calls');
 ok(wire[1].role === 'tool' && wire[1].tool_call_id === 'tc-1', '保留 role=tool 与 tool_call_id');
 
+// 1b. 破损配对必须「成对降级」：只把 tool 降级成 user 会留下悬空 tool_calls，严格网关照样 400
+function wireValid(list) {
+  let pending = null;
+  const answered = new Set();
+  for (const m of list) {
+    if (m.role === 'tool') {
+      if (!m.tool_call_id || !pending?.includes(m.tool_call_id)) return false;
+      answered.add(m.tool_call_id);
+    } else if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
+      if (pending?.some((id) => !answered.has(id))) return false;
+      pending = m.tool_calls.map((tc) => tc.id);
+      answered.clear();
+    }
+  }
+  return !pending?.some((id) => !answered.has(id));
+}
+ok(wireValid(wire), '完整配对仍是合法 wire');
+
+const missingId = serializeMessages([
+  { role: 'assistant', content: '', toolCalls: [{ id: 'tc-2', name: 'fs.read', args: { path: 'a.txt' } }] },
+  { role: 'tool', name: 'fs.read', content: '文件内容' },
+]);
+ok(!missingId[0].tool_calls && String(missingId[0].content).includes('fs.read'), '缺 id：assistant 调用降级为文本');
+ok(missingId[1].role === 'user' && !missingId[1].tool_call_id, '缺 id：tool 结果降级为 user');
+ok(wireValid(missingId), '缺 id：降级后协议自洽');
+
+const orphan = serializeMessages([{ role: 'tool', name: 'kb.search', toolCallId: 'tc-x', content: '孤儿结果' }]);
+ok(orphan[0].role === 'user' && wireValid(orphan), '孤儿 tool 消息转文本，不制造独立 tool 角色');
+
+const dangling = serializeMessages([
+  { role: 'assistant', content: '', toolCalls: [{ id: 'tc-3', name: 'web.fetch', args: { url: 'x' } }] },
+]);
+ok(!dangling[0].tool_calls && String(dangling[0].content).includes('web.fetch') && wireValid(dangling), '悬空调用降级为文本，不留未响应 tool_calls');
+
+const duplicate = serializeMessages([
+  { role: 'assistant', content: '', toolCalls: [{ id: 'same', name: 'a', args: {} }, { id: 'same', name: 'b', args: {} }] },
+  { role: 'tool', toolCallId: 'same', content: '只回了一个' },
+]);
+ok(wireValid(duplicate), '重复 id：按序认领，多余的降级后协议自洽');
+
 // 2. 核心工具收敛 + ToolSearch 动态解锁
 const reg = createToolRegistry();
 const unlocked = new Set();
