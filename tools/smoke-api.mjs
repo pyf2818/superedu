@@ -49,7 +49,7 @@ async function waitHealth(timeoutMs = 25000) {
   throw new Error('服务未在超时时间内就绪');
 }
 
-async function readStream(taskId, timeoutMs = 90000) {
+async function readStream(taskId, who = 'teacher', timeoutMs = 90000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const events = [];
@@ -57,7 +57,7 @@ async function readStream(taskId, timeoutMs = 90000) {
     // 事件流同样需要会话：SSE 在浏览器里自动带 Cookie，脚本这里显式带上
     const res = await fetch(BASE + '/tasks/' + taskId + '/stream', {
       signal: controller.signal,
-      headers: { Cookie: await authKit.loginAs('teacher') },
+      headers: { Cookie: await authKit.loginAs(who) },
     });
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -159,7 +159,8 @@ async function tutorFlow() {
   record('学生答疑任务提交成功且路由到讲解意图', submitted.status === 202 && submitted.body?.intent === 'explain',
     'intent=' + submitted.body?.intent);
 
-  const events = await readStream(submitted.body?.taskId);
+  // 这是学生提交的任务：事件流按归属放行，必须用学生自己的会话去订阅
+  const events = await readStream(submitted.body?.taskId, 'student');
   const done = events.find((e) => e.type === 'task.completed');
   const animation = (done?.artifacts ?? []).find((a) => a.type === 'animation');
   record('讲解答疑产出可视化动画产物', Boolean(animation), animation?.fileName ?? '');

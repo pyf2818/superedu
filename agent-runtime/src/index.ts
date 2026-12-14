@@ -1,18 +1,18 @@
 ﻿/** 运行时装配：把内核 + 工具 + 模型 + 记忆 + 权限组装为一个可直接使用的 Runtime */
 import { createEventBus, type EventBus, type Frame } from './core/events.ts';
 import { createCheckpointStore } from './core/checkpoint.ts';
-import { runTask } from './core/loop.ts';
-import type { ApprovalDecision, TaskInput } from './core/types.ts';
+import type { RunStateStore } from './core/run-state.ts';
+import { createQuestionGate, type IncomingQuestion } from './core/question-gate.ts';
 import { createStore } from './memory/store.ts';
 import { createMemoryHub } from './memory/kernel.ts';
+import { createTaskRunner } from './task-runner.ts';
+import type { ApprovalDecision } from './core/types.ts';
 import { createApprovalGate } from './policy/approval.ts';
-import { createSandbox } from './policy/sandbox.ts';
 import { buildCatalog, groupCatalog } from './tools/catalog.ts';
 import { toolViews } from './tools/view.ts';
 import { createToolRegistry } from './tools/registry.ts';
 import { explainTools } from './tools/explain.ts';
 import { createModelRouter, type ModelRouter, type ModelState } from './models/router.ts';
-import { applyPlanEvent } from './core/snapshot-view.ts';
 import { providerFromEnv } from './models/openai-compat.ts';
 import { MODEL_REQUIRED_HINT } from './models/errors.ts';
 import type { ModelProvider } from './models/provider.ts';
@@ -60,20 +60,28 @@ export { SUBAGENTS, agentForKind, assignmentOf, dispatchTeam, teamView, teamWant
 export { extractNodes, parseDate, splitSentences } from './tools/competition/extract.ts';
 export type { Attachment, RawSource, TimelineNode } from './tools/competition/extract.ts';
 
-let counter = 0;
-
 export function createRuntime(opts: RuntimeOptions): Runtime {
   const env = opts.env ?? (process.env as Record<string, string | undefined>);
   const configured = opts.providers ?? [providerFromEnv(env)].filter((p): p is ModelProvider => Boolean(p));
   const router: ModelRouter = createModelRouter(configured);
-  const tools = createToolRegistry(explainTools);
   const events: EventBus = createEventBus();
+  // 问答闸门：模型用 AskUserQuestion 向用户提问时在这里挂起，等界面回填答案
+  const questions = createQuestionGate((taskId, batchId, list) => {
+    events.emit(taskId, { type: 'question.required', taskId, approvalId: batchId, questions: list });
+    events.emit(taskId, { type: 'task.paused', taskId, reason: 'awaiting_answer' });
+  });
+  // 协议工具的交互通道：AskUserQuestion 靠它把问题递到当前任务上
+  const tools = createToolRegistry(explainTools, {
+    ask: (list: IncomingQuestion[], taskId?: string) => (taskId ? questions.ask(taskId, list) : Promise.resolve({})),
+  });
   const stateRoot = opts.stateRoot ?? opts.workspaceRoot;
   const checkpoints = createCheckpointStore(stateRoot + '/.tasks');
   const store = createStore(stateRoot + '/.data');
   const memoryHub = createMemoryHub(stateRoot + '/.data');
   const tasks = new Map<string, TaskSnapshot>();
   const cancelled = new Set<string>();
+  // 运行状态表：每个 Runtime 各自一份（游客沙箱与正式运行时互不可见），支撑「同一任务内继续追问」
+  const runs: RunStateStore = new Map();
 
   const gate = createApprovalGate((req) => {
     const snapshot = tasks.get(req.taskId);
@@ -94,74 +102,11 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
     events.emit(req.taskId, { type: 'task.paused', taskId: req.taskId, reason: 'awaiting_approval' });
   });
 
-  function submit(input: TaskInput): { taskId: string } {
-    counter += 1;
-    const taskId = 't-' + Date.now().toString(36) + '-' + counter;
-    const model = router.label();
-    const snapshot: TaskSnapshot = {
-      id: taskId,
-      platform: input.platform,
-      intent: input.intent,
-      prompt: input.prompt,
-      status: 'created',
-      plan: [],
-      artifacts: [],
-      revisions: [],
-      model: model,
-      updatedAt: Date.now(),
-    };
-    tasks.set(taskId, snapshot);
-    store.append('tasks', { taskId, event: 'submitted', input });
-    // 事件帧落盘：内存日志随进程消失，落盘后「任务回放」在服务重启后依然可用（也是审计的原始素材）
-    const keepFrames = events.subscribe(taskId, (frame) => {
-      store.append('frames', { taskId, seq: frame.seq, at: Date.now(), event: frame.event });
-      applyPlanEvent(snapshot, frame.event);
-    });
-    void keepFrames; // 订阅常驻：任务结束后不解除，回放/审计要用
-    const sandbox = createSandbox(opts.workspaceRoot, input.sandbox, opts.stateRoot);
-    // 记忆注入：项目记忆（文件事实） + 该用户长期记忆命中 + 同类任务经验；每次任务现算，不缓存陈旧提示
-    const memory = memoryHub.compose(input.user.id, input.prompt, stateRoot);
-    void runTask({
-      taskId,
-      input,
-      events,
-      checkpoints,
-      tools,
-      gate,
-      router,
-      sandbox,
-      memory,
-      isCancelled: () => cancelled.has(taskId),
-      onStatus: (status, artifacts) => {
-        snapshot.status = status;
-        if (artifacts) snapshot.artifacts = artifacts;
-        snapshot.updatedAt = Date.now();
-        store.append('tasks', { taskId, event: 'status', status });
-      },
-    })
-      .then((outcome) => {
-        snapshot.summary = outcome.summary;
-        snapshot.revisions = outcome.revisions;
-        snapshot.artifacts = outcome.artifacts;
-        snapshot.approval = undefined;
-        // 经验沉淀：两次以上同类任务才形成建议（见 memory/kernel.ts）
-        memoryHub.reflect({
-          platform: input.platform,
-          intent: input.intent,
-          prompt: input.prompt,
-          ok: outcome.status === 'completed',
-          summary: outcome.summary,
-          revisions: outcome.revisions,
-        }, input.user.id, (message) => store.append('memory', { taskId, error: message }));
-      })
-      .catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
-        snapshot.status = 'failed';
-        snapshot.summary = message;
-        events.emit(taskId, { type: 'task.failed', taskId, code: 'runtime_error', message, retriable: true });
-      });
-    return { taskId };
-  }
+  // 任务生命周期（提交 / 续跑）单独一个模块，装配层只管接线
+  const runner = createTaskRunner({
+    router, events, checkpoints, tools, gate, tasks, cancelled, runs,
+    stateRoot, workspaceRoot: opts.workspaceRoot, store, memoryHub,
+  });
 
   function subscribe(taskId: string, listener: (frame: Frame) => void, sinceSeq = 0): () => void {
     const snapshot = tasks.get(taskId);
@@ -184,7 +129,15 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   }
 
   return {
-    submit,
+    submit: runner.submit,
+    continue: runner.continueRun,
+    answerQuestion: (questionId: string, answer: string) => {
+      const taskId = questions.answer(questionId, answer);
+      if (!taskId) return false;
+      // 放行信号也要进事件流：前端据此把「等待回答」状态改回来
+      events.emit(taskId, { type: 'task.resumed', taskId, reason: 'question.answered' });
+      return true;
+    },
     subscribe,
     approve,
     get: (taskId) => tasks.get(taskId),

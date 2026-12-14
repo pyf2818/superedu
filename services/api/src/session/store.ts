@@ -26,6 +26,8 @@ export interface SessionRecord {
   sandbox: string;
   /** 游客会话只驻内存，不落盘 */
   guest: boolean;
+  /** 本会话正在跑的任务：追问时接着它继续，而不是另起一个 */
+  taskId: string;
   turns: SessionTurn[];
   createdAt: number;
   updatedAt: number;
@@ -80,6 +82,7 @@ export class SessionStore {
       kbBaseIds: input.kbBaseIds,
       sandbox: input.sandbox,
       guest: input.guest,
+      taskId: '',
       turns: [],
       createdAt: now,
       updatedAt: now,
@@ -111,6 +114,15 @@ export class SessionStore {
     const record = this.records.get(id);
     if (!record) return [];
     return record.turns.map((turn) => ({ role: turn.role, content: turn.content }));
+  }
+
+  /** 记下本会话正在跑的任务：下一次追问就接着它继续 */
+  bindTask(id: string, taskId: string): void {
+    const record = this.records.get(id);
+    if (!record) return;
+    record.taskId = taskId;
+    record.updatedAt = Date.now();
+    if (!record.guest) this.persist();
   }
 
   /** 丢弃某个用户的全部会话：游客登出时调用，避免对话内容在内存里滞留 */

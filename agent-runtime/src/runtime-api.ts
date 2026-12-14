@@ -22,6 +22,8 @@ export interface ToolInfo {
 
 export interface TaskSnapshot {
   id: string;
+  /** 任务归属：只有本人能读、能取消、能往里追加消息 */
+  ownerId: string;
   platform: Platform;
   intent: string;
   prompt: string;
@@ -37,6 +39,16 @@ export interface TaskSnapshot {
 
 export interface Runtime {
   submit(input: TaskInput): { taskId: string };
+  /**
+   * 同一任务内继续追问：接着既有计划、历史与产物往下跑，同一条事件流（前端不用重连 SSE）。
+   * 失败时返回原因：not_found（任务不存在）/ no_state（服务重启后状态没了）/ cancelled（已取消）
+   */
+  continue(taskId: string, prompt: string): { ok: boolean; error?: string };
+  /**
+   * 回填一道选择题的答案：模型在 AskUserQuestion 上挂起时，界面用它把任务放行。
+   * 找不到对应问题（已超时/已作答）时返回 false。
+   */
+  answerQuestion(questionId: string, answer: string): boolean;
   get(taskId: string): TaskSnapshot | undefined;
   list(): TaskSnapshot[];
   cancel(taskId: string): boolean;

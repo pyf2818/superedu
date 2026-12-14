@@ -112,7 +112,7 @@ export interface ProtocolDeps {
   mcp?: McpClientLike;
   lsp?: LspClientLike;
   /** 交互通道：没有它 AskUserQuestion 明确失败，不伪造答案 */
-  ask?: (questions: Question[]) => Promise<Record<string, string>>;
+  ask?: (questions: Question[], taskId?: string) => Promise<Record<string, string>>;
   /** 检索通道：注入后 WebSearch 才可用 */
   search?: (req: { query: string; allowed?: string[]; blocked?: string[]; limit: number }) => Promise<SearchHit[]>;
   /** 远程触发器网关 */
@@ -126,6 +126,8 @@ export interface ProtocolContext {
   state: SessionState;
   deps: ProtocolDeps;
   agentId?: string;
+  /** 当前任务号：交互类工具（AskUserQuestion）要按任务找挂起中的问题 */
+  taskId?: string;
   permissionMode: 'default' | 'plan' | 'bypass';
 }
 

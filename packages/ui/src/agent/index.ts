@@ -7,6 +7,7 @@ export { default as AgentArtifactCard } from './AgentArtifactCard.vue';
 export { default as AgentStage } from './AgentStage.vue';
 export { default as AgentComposer } from './AgentComposer.vue';
 export { default as AgentTeamStrip } from './AgentTeamStrip.vue';
+export { default as AgentQuestionCard } from './AgentQuestionCard.vue';
 export { default as ModelBanner } from './ModelBanner.vue';
 export { default as WorkspacePicker } from './WorkspacePicker.vue';
 export { baseName, chatOptions, chooseWorkspace, refreshWorkspace, resetWorkspace, submitOptions } from './chat-options.ts';

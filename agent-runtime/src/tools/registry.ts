@@ -17,6 +17,7 @@ import { locateTools } from './locate.ts';
 import { visualTools } from './visual.ts';
 import { imageTools } from './image.ts';
 import { protocolSpecs } from '../protocol/index.ts';
+import type { ProtocolDeps } from '../protocol/types.ts';
 import { applyProfile, selectCoreTools } from './profiles.ts';
 
 export interface ToolRegistry {
@@ -51,8 +52,8 @@ function unlockFromSearch(
   }
 }
 
-export function createToolRegistry(extra: ToolSpec[] = []): ToolRegistry {
-  const protocol = protocolSpecs();
+export function createToolRegistry(extra: ToolSpec[] = [], protocolDeps?: ProtocolDeps): ToolRegistry {
+  const protocol = protocolSpecs(protocolDeps);
   const all = [
     ...fsTools, ...kbTools, ...docTools, ...pageTools, ...sheetTools, ...webTools, ...outboundTools,
     ...competitionTools, ...computerTools, ...browserTools, ...officeTools,

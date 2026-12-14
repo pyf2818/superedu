@@ -127,11 +127,15 @@ ok('会话里有本轮用户消息', turns1.some((t) => t.role === 'user' && t.c
 ok('会话里有本轮助手回答', turns1.some((t) => t.role === 'assistant'), JSON.stringify(turns1.map((t) => t.role)));
 
 console.log('\n[4] 连续追问：第二轮带上第一轮前文');
+const planAfter1 = ((await (await get('/tasks/' + msgBody.taskId, cookie)).json()).plan ?? []).length;
 const msg2 = await post('/sessions/' + sessionId + '/messages', { prompt: '再讲简单点，用生活例子' }, cookie);
 const msg2Body = await msg2.json();
 ok('第二轮受理（202）', msg2.status === 202 && Boolean(msg2Body.taskId));
+ok('追问接着同一个任务跑（任务号不变）', msg2Body.taskId === msgBody.taskId, msgBody.taskId + ' vs ' + msg2Body.taskId);
 const status2 = await waitTask(msg2Body.taskId, cookie);
 ok('第二轮任务跑到终态', ['completed', 'needs_revision', 'failed'].includes(status2), 'status=' + status2);
+const planAfter2 = ((await (await get('/tasks/' + msgBody.taskId, cookie)).json()).plan ?? []).length;
+ok('追问被规划成了新的步骤（计划变长）', planAfter2 > planAfter1, planAfter1 + ' → ' + planAfter2);
 
 const sessionAfter2 = await (await get('/sessions/' + sessionId, cookie)).json();
 const turns2 = sessionAfter2.session?.turns ?? [];
@@ -145,6 +149,16 @@ ok('另一个学生注册成功', otherReg.status === 201 && Boolean(otherCookie
 ok('别人的会话读不到（404，不泄露是否存在）', (await get('/sessions/' + sessionId, otherCookie)).status === 404);
 const crossMsg = await post('/sessions/' + sessionId + '/messages', { prompt: '我要看别人的会话' }, otherCookie);
 ok('不能往别人的会话里发消息（404）', crossMsg.status === 404);
+
+// 任务级续跑同样要校验归属：否则学生可以往老师的任务里注入提示词
+const crossContinue = await post('/tasks/' + msgBody.taskId + '/messages', { prompt: '我要接管这个任务' }, otherCookie);
+ok('不能往别人的任务里追加消息（404）', crossContinue.status === 404, 'status=' + crossContinue.status);
+ok('读不到别人的任务详情（404）', (await get('/tasks/' + msgBody.taskId, otherCookie)).status === 404);
+ok('不能取消别人的任务（404）', (await post('/tasks/' + msgBody.taskId + '/cancel', {}, otherCookie)).status === 404);
+const otherTaskList = await (await get('/tasks', otherCookie)).json();
+ok('任务列表只含本人任务', !(otherTaskList.items ?? []).some((t) => t.id === msgBody.taskId));
+const ownTaskList = await (await get('/tasks', cookie)).json();
+ok('本人任务列表里有自己的任务', (ownTaskList.items ?? []).some((t) => t.id === msgBody.taskId));
 ok('不存在的会话同样 404', (await get('/sessions/s-not-exist', cookie)).status === 404);
 
 const guestRes = await post('/auth/guest', { role: 'student' });

@@ -107,8 +107,31 @@ export function fetchTasks(): Promise<{ items: TaskListItem[]; count: number }> 
   return api.get('/tasks');
 }
 
+/**
+ * 回填一道选择题的答案：模型在 AskUserQuestion 上挂起时，界面用它把任务放行。
+ * 找不到对应问题（已超时或已作答）时后端回 404。
+ */
+export function answerQuestion(
+  taskId: string,
+  questionId: string,
+  answer: string,
+): Promise<{ ok: boolean }> {
+  return api.post('/tasks/' + encodeURIComponent(taskId) + '/questions/' + encodeURIComponent(questionId), { answer });
+}
+
 export function fetchTaskSnapshot(taskId: string): Promise<TaskListItem> {
   return api.get('/tasks/' + taskId);
+}
+
+/**
+ * 同一任务内继续追问：任务号不变，所以事件流不用重连，新内容续在同一流上。
+ * 与「另起一个任务」的区别：计划、历史与产物都接着上一轮。
+ */
+export function continueTaskRun(
+  taskId: string,
+  body: { prompt: string; reasoningEffort?: 'low' | 'medium' | 'high' },
+): Promise<{ taskId: string; platform: string; model: string; stream: string }> {
+  return api.post('/tasks/' + encodeURIComponent(taskId) + '/messages', body);
 }
 
 export function cancelTaskRun(taskId: string): Promise<{ ok?: boolean; status?: string }> {

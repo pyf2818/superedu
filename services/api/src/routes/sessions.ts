@@ -130,6 +130,7 @@ export function registerSessionRoutes(
     const visible = kb.visibleBases(role, scope.ownerId).map((b) => b.id);
     const requested = asStringArray(body.kbBaseIds);
     const kbBaseIds = requested.length ? requested.filter((id) => visible.includes(id)) : record.kbBaseIds.filter((id) => visible.includes(id));
+    const history = sessions.historyOf(record.id);
     const input: TaskInput = {
       platform: record.platform as Platform,
       intent: asString(body.intent) || detectIntent(record.platform as Platform, prompt),
@@ -137,15 +138,29 @@ export function registerSessionRoutes(
       kbBaseIds,
       sandbox: record.sandbox as SandboxMode,
       user: { id: scope.ownerId, name: scope.identity.name, role, orgName: scope.identity.orgName },
-      // 关键一行：把会话前文交给内核，模型据此续接，而不是靠提示词拼接
-      history: sessions.historyOf(record.id),
+      // 会话前文：模型据此续接，而不是靠提示词拼接
+      history,
       reasoningEffort: body.reasoningEffort === 'low' || body.reasoningEffort === 'high' ? body.reasoningEffort : 'medium',
       background: true,
     };
-    const { taskId } = runtime.submit(input);
+
+    // 追问优先「接着同一个任务跑」：计划、历史与产物都连着，事件流也不用重连。
+    // 状态没了（服务重启过）就退回另起一个任务，并把会话前文作为原生多轮带进去。
+    let taskId = '';
+    if (record.taskId) {
+      const continued = runtime.continue(record.taskId, prompt);
+      if (continued.ok) taskId = record.taskId;
+    }
+    if (!taskId) {
+      const created = runtime.submit(input);
+      taskId = created.taskId;
+      sessions.bindTask(record.id, taskId);
+    }
     sessions.appendTurn(record.id, { role: 'user', content: prompt, taskId });
 
-    // 助手这一轮的回答由服务端从事件流里攒出来：前端看到的正文就是这里存进前文的内容
+    // 助手这一轮的回答由服务端从事件流里攒出来：前端看到的正文就是这里存进前文的内容。
+    // since 从当前帧数开始：否则续跑时会重放上一轮的事件，把两轮正文混成一段。
+    const since = runtime.log(taskId).length;
     let answer = '';
     let finished = false;
     // 用 holder 而不是局部 let 变量：subscribe 会同步重放已产生的帧，回调可能在赋值完成前就触发，
@@ -169,7 +184,7 @@ export function registerSessionRoutes(
         finished = true;
         handle.stop?.();
       }
-    });
+    }, since);
     // 任务在订阅前就已收口时，重放里已经走完上面的收尾分支，这里补一次退订
     if (finished) handle.stop?.();
 

@@ -1,6 +1,10 @@
 /**
- * pi 内核的端到端冒烟：真服务 + 真会话 + 真任务，唯一不同是启动时 SUPEREDU_KERNEL=pi。
- * 断言的是「换了内核，前端契约与任务链路都不变」：事件照旧、任务照旧收尾、计划视图照旧更新。
+ * 内核端到端冒烟：真服务 + 真会话 + 真任务。
+ * 断言的是「内核换了实现，前端契约与任务链路都不变」：事件照旧、任务照旧收尾、计划视图照旧更新。
+ *
+ * 注意（2026-12-15）：这里**不再有 pi 内核开关**。产品只有一条执行路径（计划驱动内核），
+ * `SUPEREDU_KERNEL=pi` 已从运行时移除；pi 语义实现保留在 agent-runtime/src/core/pi-*.ts 作为参考。
+ * 本脚本因此就是「默认内核」的端到端冒烟，脚本名保留是为了不打乱既有的 npm script 引用。
  * 用法：node tools/smoke-kernel.mjs（自带拉起服务，跑完自己关）
  */
 import { spawn } from 'node:child_process';
@@ -9,7 +13,9 @@ import { join } from 'node:path';
 import { createAuthKit } from './smoke-auth.mjs';
 import { withModelStub } from './fixtures/model-stub-env.mjs';
 
-const PORT = Number(process.env.KERNEL_PORT ?? 8791);
+// 端口避开本机电脑控制代理（local-agent 默认 8791）：撞端口会让服务起不来，
+// 表现为「服务未在超时时间内就绪」，很容易被误判成内核坏了
+const PORT = Number(process.env.KERNEL_PORT ?? 8793);
 const BASE = 'http://localhost:' + PORT + '/api/v1';
 const WORKSPACE = join(process.cwd(), '.tmp', 'kernel-ws');
 mkdirSync(WORKSPACE, { recursive: true });
@@ -73,14 +79,14 @@ let child;
 async function main() {
   child = spawn(process.execPath, ['services/api/src/server.ts'], {
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: withModelStub({ SUPEREDU_KERNEL: 'pi', SUPEREDU_PORT: String(PORT), SUPEREDU_WORKSPACE: WORKSPACE }),
+    env: withModelStub({ SUPEREDU_PORT: String(PORT), SUPEREDU_WORKSPACE: WORKSPACE }),
   });
   child.stdout.on('data', () => {});
   child.stderr.on('data', (buf) => process.stderr.write('[api] ' + String(buf)));
 
-  console.log('\n== pi 内核端到端 ==');
+  console.log('\n== 内核端到端 ==');
   const health = await waitHealth();
-  record('服务以 pi 内核模式就绪', health.ok === true, 'model=' + health.model);
+  record('服务就绪', health.ok === true, 'model=' + health.model);
 
   const submitted = await kit.json('/tasks', {
     method: 'POST',
@@ -90,8 +96,8 @@ async function main() {
   record('任务提交成功', submitted.status === 202 && Boolean(submitted.body?.taskId), 'taskId=' + submitted.body?.taskId);
 
   const events = await readStream(submitted.body?.taskId);
-  const hint = events.find((e) => e.type === 'thinking.hint' && String(e.stage).includes('pi 内核'));
-  record('事件里能看到 pi 内核在跑', Boolean(hint), hint?.stage ?? 'none');
+  const hint = events.find((e) => e.type === 'thinking.hint');
+  record('事件里有阶段提示（内核在推进）', Boolean(hint), hint?.stage ?? 'none');
   record('仍有增量文本事件（前端打字效果不变）', events.some((e) => e.type === 'token'), 'token 数=' + events.filter((e) => e.type === 'token').length);
   record('计划视图仍会更新', events.some((e) => e.type === 'plan.updated'));
 

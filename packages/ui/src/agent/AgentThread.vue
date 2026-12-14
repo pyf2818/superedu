@@ -89,6 +89,11 @@
         </div>
       </section>
 
+      <!-- 选择题：模型在 AskUserQuestion 上挂起，点选项即作答 -->
+      <section v-else-if="row.kind === 'question'" class="turn turn--question">
+        <AgentQuestionCard :task-id="row.taskId" :questions="row.questions" />
+      </section>
+
       <section v-else-if="row.kind === 'notice'" class="turn turn--notice">
         <p class="notice">{{ row.text }}</p>
       </section>
@@ -111,6 +116,7 @@ import type { ArtifactRef } from '@superedu/sdk';
 import type { IconName } from '../icons/icon-paths.ts';
 import AppIcon from '../primitives/AppIcon.vue';
 import AgentTeamStrip from './AgentTeamStrip.vue';
+import AgentQuestionCard from './AgentQuestionCard.vue';
 import { projectTranscript, type TranscriptInput, type TranscriptRow } from './transcript.ts';
 
 const props = defineProps<{ input: TranscriptInput }>();

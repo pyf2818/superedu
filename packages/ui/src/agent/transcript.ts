@@ -4,7 +4,7 @@
  * 结果用 ⎿ 挂在下面、产物与证据内联，而不是各占一块面板。
  * 这里只做纯函数，渲染在 AgentThread.vue，便于单测（tools/transcript-test.mjs）。
  */
-import type { AgentEvent, ArtifactRef, Citation, PlanStep, TaskStatus } from '@superedu/sdk';
+import type { AgentEvent, AgentQuestion, ArtifactRef, Citation, PlanStep, TaskStatus } from '@superedu/sdk';
 
 export interface UserRow { kind: 'user'; key: string; text: string; at?: number }
 export interface AssistantRow { kind: 'assistant'; key: string; text: string; streaming: boolean }
@@ -29,12 +29,22 @@ export interface PlanRow {
 export interface ArtifactRow { kind: 'artifact'; key: string; artifact: ArtifactRef }
 export interface CitationRow { kind: 'citation'; key: string; sources: Citation[] }
 export interface NoticeRow { kind: 'notice'; key: string; text: string }
+/** 选择题：模型在 AskUserQuestion 上挂起时，把问题摊在流里等人作答 */
+export interface QuestionRow { kind: 'question'; key: string; taskId: string; questions: AgentQuestion[] }
 export interface ErrorRow { kind: 'error'; key: string; text: string }
 /** 原始输出：离线模型会把「准备调用工具…」这类日志也写进 token，默认折叠，别让它淹掉对话 */
 export interface RawRow { kind: 'raw'; key: string; text: string }
 
 export type TranscriptRow =
-  | UserRow | AssistantRow | ToolRow | PlanRow | TeamRow | ArtifactRow | CitationRow | NoticeRow | ErrorRow | RawRow;
+  | UserRow | AssistantRow | ToolRow | PlanRow | TeamRow | ArtifactRow | CitationRow | NoticeRow | QuestionRow | ErrorRow | RawRow;
+
+/** 多轮对话的一轮：提问、这一轮的回答正文、这一轮发生的事件 */
+export interface TranscriptTurn {
+  prompt: string;
+  output: string;
+  events: AgentEvent[];
+  summary?: string;
+}
 
 export interface TranscriptInput {
   prompt: string;
@@ -49,6 +59,11 @@ export interface TranscriptInput {
   busy: boolean;
   /** 当前正在做什么（thinking.hint 的最新阶段），用于底部状态行 */
   stage?: string;
+  /**
+   * 多轮对话：有值时按轮次顺序渲染，每轮只显示自己那部分事件与正文。
+   * 同一个任务里连续追问时用它——否则第一轮的工具调用会混进第二轮的正文里。
+   */
+  turns?: TranscriptTurn[];
 }
 
 /** 工具名 + 参数：列表里一行就能看出「它动了什么」 */
@@ -110,6 +125,38 @@ export function projectTeam(events: AgentEvent[]): TeamMemberState[] {
 
 export function projectTranscript(input: TranscriptInput): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
+
+  // 多轮对话：每轮单独投影后按顺序拼起来。
+  // 计划是整个任务一份（内核把追问也规划成了计划里的新步骤），所以只渲染一次。
+  const turnList = input.turns;
+  if (turnList?.length) {
+    if (input.plan.length) {
+      const done = input.plan.filter((s) => s.status === 'done').length;
+      const active = input.plan.find((s) => s.status === 'doing')?.title ?? '';
+      rows.push({ kind: 'plan', key: 'plan', total: input.plan.length, done, active, steps: input.plan });
+    }
+    turnList.forEach((turn, index) => {
+      const turnRows = projectTranscript({
+        prompt: turn.prompt,
+        output: turn.output,
+        summary: turn.summary,
+        events: turn.events,
+        plan: [],
+        artifacts: [],
+        citations: [],
+        status: input.status,
+        error: '',
+        // 只有最后一轮可能在流式输出：光标不能挂在已经结束的那一轮上
+        busy: index === turnList.length - 1 ? input.busy : false,
+        stage: '',
+      });
+      // 每轮的行 key 都要加轮次前缀：不同轮的 key 会重复（都是 u-0 / as / t-0），撞 key 会让 Vue 错渲
+      for (const row of turnRows) rows.push({ ...row, key: 'r' + index + '-' + row.key });
+    });
+    if (input.error?.trim()) rows.push({ kind: 'error', key: 'err', text: input.error.trim() });
+    return rows;
+  }
+
   const open = new Map<string, ToolRow>();
 
   if (input.prompt.trim()) rows.push({ kind: 'user', key: 'u-0', text: input.prompt.trim() });
@@ -160,6 +207,10 @@ export function projectTranscript(input: TranscriptInput): TranscriptRow[] {
       } else {
         rows.push({ kind: 'artifact', key: 'a-' + index, artifact: event.artifact });
       }
+      return;
+    }
+    if (event.type === 'question.required') {
+      rows.push({ kind: 'question', key: 'q-' + index, taskId: event.taskId, questions: event.questions });
       return;
     }
     if (event.type === 'approval.required') {

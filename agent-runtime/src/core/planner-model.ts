@@ -4,7 +4,7 @@
  */
 import type { RuntimePlanStep, StepKind, TaskInput } from './types.ts';
 import { AgentModelError, MODEL_REQUIRED_HINT } from '../models/errors.ts';
-import type { Capability, ModelProvider, ModelRequest } from '../models/provider.ts';
+import type { Capability, ModelMessage, ModelProvider, ModelRequest } from '../models/provider.ts';
 
 const KINDS: StepKind[] = ['search', 'reason', 'draft', 'render', 'verify'];
 const HARD_CAP = 12;
@@ -21,7 +21,7 @@ const PLAN_SYSTEM = [
   '- 不要输出 TODO、占位符或后续再补的说明。',
 ].join('\n');
 
-export function planRequest(input: TaskInput, maxSteps: number): ModelRequest {
+export function planRequest(input: TaskInput, maxSteps: number, opts?: { history?: ModelMessage[]; followUp?: string }): ModelRequest {
   const user = [
     'SUPEREDU_PLAN_REQUEST',
     '- 平台: ' + input.platform,
@@ -32,10 +32,17 @@ export function planRequest(input: TaskInput, maxSteps: number): ModelRequest {
     '- 数据文件: ' + (input.attachments?.length ? input.attachments.join(', ') : '未选择'),
     '- 步骤上限: ' + maxSteps,
     '- 任务指令: ' + input.prompt,
-  ].join('\n');
+  ];
+  // 追问场景：把最近几轮对话带上，模型才知道这次要规划的是「接着上一轮」而不是「从头再来」
+  const recent = (opts?.history ?? []).filter((m) => m.role === 'user' || m.role === 'assistant').slice(-4);
+  if (recent.length) {
+    user.push('- 本轮是追问，以下是此前的对话（只规划新增的步骤，不要重复已完成的工作）：');
+    for (const msg of recent) user.push('  ' + (msg.role === 'user' ? '学生/教师问：' : '助手答：') + msg.content.replace(/\s+/g, ' ').slice(0, 200));
+  }
+  if (opts?.followUp) user.push('- 本轮追问：' + opts.followUp);
   return {
     capability: 'reasoning.long',
-    messages: [{ role: 'system', content: PLAN_SYSTEM }, { role: 'user', content: user }],
+    messages: [{ role: 'system', content: PLAN_SYSTEM }, { role: 'user', content: user.join('\n') }],
     tools: [],
     maxOutputTokens: 1200,
   };
@@ -110,6 +117,9 @@ export async function planWithModel(params: {
   capability: Capability;
   input: TaskInput;
   maxSteps?: number;
+  /** 追问场景：已有对话历史与本轮追问，让模型规划的是「接着上一轮」 */
+  history?: ModelMessage[];
+  followUp?: string;
   onDelta?: (text: string) => void;
 }): Promise<PlanOutcome> {
   const { provider, capability, input, onDelta } = params;
@@ -117,7 +127,7 @@ export async function planWithModel(params: {
   const maxSteps = Math.min(params.maxSteps ?? 8, HARD_CAP);
   let text = '';
   let failure = '';
-  for await (const chunk of provider.stream(planRequest(input, maxSteps))) {
+  for await (const chunk of provider.stream(planRequest(input, maxSteps, { history: params.history, followUp: params.followUp }))) {
     if (chunk.type === 'delta') {
       text += chunk.text;
       onDelta?.(chunk.text);

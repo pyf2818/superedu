@@ -52,14 +52,12 @@
     </template>
 
     <template v-else>
-      <template v-for="row in rows" :key="row.turn.id">
-        <AgentThread :input="row.input" @preview="preview" @download="download" />
-        <AgentApprovalCard
-          v-if="row.turn.task.state.approval"
-          :approval="row.turn.task.state.approval"
-          @decide="row.turn.task.decide($event)"
-        />
-      </template>
+      <AgentThread :input="threadInput" @preview="preview" @download="download" />
+      <AgentApprovalCard
+        v-if="task.state.approval"
+        :approval="task.state.approval"
+        @decide="task.decide($event)"
+      />
       <p v-if="runline" class="runline"><span class="runline__dot" />{{ runline }}</p>
     </template>
 
@@ -80,8 +78,8 @@
 
     <template #drawer>
       <StudioAside
-        :artifacts="allArtifacts"
-        :citations="lastCitations"
+        :artifacts="task.state.artifacts"
+        :citations="task.state.citations"
         :preview-url="previewUrl"
         :busy="busy"
         @preview="openPreview"
@@ -106,7 +104,7 @@ import { STUDIO_MODES, type StudioMode } from './modes.ts';
 import { useStudioTurns } from './useStudioTurns.ts';
 
 const route = useRoute();
-const { turns, ask, reset: resetTurns, dispose, inputOf } = useStudioTurns();
+const { turns, task, ask, reset: resetTurns, dispose, input } = useStudioTurns();
 const { catalog: capabilities, error: capabilityError } = useCapabilityCatalog(() => fetchCapabilities('study'));
 
 const mode = ref<StudioMode['key']>('qa');
@@ -118,22 +116,14 @@ const courses = ref<CourseEntity[]>([]);
 const modelLabel = ref('讲解模型');
 
 const current = computed<StudioMode>(() => STUDIO_MODES.find((m) => m.key === mode.value) ?? STUDIO_MODES[0]!);
-const rows = computed(() => turns.value.map((turn) => ({ turn, input: inputOf(turn) })));
-const last = computed(() => turns.value[turns.value.length - 1]);
-const busy = computed(() => turns.value.some((turn) => turn.task.active.value));
-const follow = computed(() => (last.value ? last.value.task.state.events.length : 0) + turns.value.length);
-
-/** 整段对话的产物：换话题追问时，上一轮做出来的动画不该从右栏消失 */
-const allArtifacts = computed<ArtifactRef[]>(() => {
-  const map = new Map<string, ArtifactRef>();
-  for (const turn of turns.value) for (const item of turn.task.state.artifacts) map.set(item.id, item);
-  return [...map.values()];
-});
-const lastCitations = computed(() => last.value?.task.state.citations ?? []);
-const drawerAvailable = computed(() => Boolean(previewUrl.value) || allArtifacts.value.length > 0 || lastCitations.value.length > 0);
+/** 整个对话（可能含多轮）投影成一份：共享渲染器按轮次切片 */
+const threadInput = computed(() => input());
+const busy = computed(() => task.active.value);
+const follow = computed(() => task.state.events.length + turns.value.length);
+const drawerAvailable = computed(() => Boolean(previewUrl.value) || task.state.artifacts.length > 0 || task.state.citations.length > 0);
 
 const statusLabel = computed(() => {
-  const status = last.value?.task.state.status ?? 'created';
+  const status = task.state.status;
   const map: Record<string, string> = {
     created: '待提问', running: '讲解中', awaiting_approval: '等待确认', paused: '已暂停',
     completed: '已结束', failed: '失败', cancelled: '已停止',
@@ -141,18 +131,18 @@ const statusLabel = computed(() => {
   return map[status] ?? status;
 });
 const tone = computed<'neutral' | 'primary' | 'success' | 'warning' | 'danger'>(() => {
-  const status = last.value?.task.state.status;
+  const status = task.state.status;
   if (status === 'failed') return 'danger';
   if (status === 'running') return 'primary';
   if (status === 'awaiting_approval') return 'warning';
   if (status === 'completed') return 'success';
   return 'neutral';
 });
-const runline = computed(() => (busy.value && last.value ? runningLabel(inputOf(last.value)) : ''));
+const runline = computed(() => (busy.value ? runningLabel(threadInput.value) : ''));
 
 // 动画产物一出现就挂进右栏：学生点播放即可，不用再去翻产物列表
-watch(() => last.value?.task.state.artifacts.length ?? 0, () => {
-  const list = last.value?.task.state.artifacts ?? [];
+watch(() => task.state.artifacts.length, () => {
+  const list = task.state.artifacts;
   const picked = list.find((item) => item.type === 'animation' && item.fileName) ?? list.find((item) => item.fileName);
   if (picked?.fileName) openPreview(artifactUrl(picked.fileName));
 });
@@ -162,11 +152,11 @@ function fill(prompt: string): void {
 }
 
 function onSubmit(payload: { prompt: string; sandbox: 'read-only' | 'workspace-write'; reasoningEffort?: 'low' | 'medium' | 'high' }): void {
-  ask({ platform: 'study', kbBaseIds: [], sandbox: payload.sandbox, reasoningEffort: payload.reasoningEffort }, payload.prompt);
+  void ask({ platform: 'study', kbBaseIds: [], sandbox: payload.sandbox, reasoningEffort: payload.reasoningEffort }, payload.prompt);
 }
 
 function enterCourse(course: CourseEntity): void {
-  ask(
+  void ask(
     { platform: 'study', kbBaseIds: [], sandbox: sandbox.value },
     '请围绕课程《' + course.name + '》的公开资料，带我梳理核心知识点并出 1 道自测题',
   );
@@ -184,7 +174,7 @@ function download(artifact: ArtifactRef): void {
 }
 
 function stop(): void {
-  void last.value?.task.cancel();
+  void task.cancel();
 }
 function reset(): void {
   resetTurns();
@@ -203,7 +193,7 @@ onMounted(async () => {
 
 // 从首页/课堂带问题进来：学生已经表达过意图了，直接开讲
 const initial = typeof route.query.prompt === 'string' ? route.query.prompt : '';
-if (initial) ask({ platform: 'study', kbBaseIds: [], sandbox: sandbox.value }, initial);
+if (initial) void ask({ platform: 'study', kbBaseIds: [], sandbox: sandbox.value }, initial);
 
 onBeforeUnmount(dispose);
 </script>

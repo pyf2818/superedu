@@ -13,6 +13,17 @@ import { buildReplay } from '../study/replay.ts';
 /** 任务跑在哪个 Runtime：正式账号用主运行时，游客用试用沙箱运行时（身份里带 trialId） */
 export type RuntimePicker = (identity: Identity | null) => Runtime;
 
+/**
+ * 任务归属：任务里有用户提示词与产物清单，不是公开数据。
+ * 别人的任务一律按「不存在」回——既不给读，也不给取消、更不能往里追加消息。
+ */
+export function ownTask(runtime: Runtime, taskId: string, ownerId: string): TaskSnapshot | undefined {
+  const snapshot = runtime.get(taskId);
+  if (!snapshot) return undefined;
+  if (snapshot.ownerId && snapshot.ownerId !== ownerId) return undefined;
+  return snapshot;
+}
+
 function asPlatform(value: string): Platform {
   return value === 'office' || value === 'competition' || value === 'study' ? value : 'teaching';
 }
@@ -24,7 +35,9 @@ function asSandbox(value: string): SandboxMode {
 
 export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb: KnowledgeService, audit: AuditStore): void {
   router.get('/api/v1/tasks', ({ res, query, identity }) => {
-    const items = runtimeFor(identity).list();
+    // 只列本人任务
+    const owner = identity?.userId ?? '';
+    const items = runtimeFor(identity).list().filter((item) => !item.ownerId || item.ownerId === owner);
     const status = query.get('status') ?? '';
     const filtered = status ? items.filter((item) => item.status === status) : items;
     // running 是「后台还在跑」的计数：界面据此显示后台任务徽标，而不是自己算状态
@@ -36,7 +49,7 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
   router.get('/api/v1/tasks/:id/replay', ({ res, params, identity }) => {
     const runtime = runtimeFor(identity);
     const taskId = params.id ?? '';
-    if (!runtime.get(taskId)) {
+    if (!ownTask(runtime, taskId, identity?.userId ?? '')) {
       sendJson(res, 404, { error: 'not_found', message: '任务不存在' });
       return;
     }
@@ -127,7 +140,7 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
   });
 
   router.get('/api/v1/tasks/:id', ({ res, params, identity }) => {
-    const snapshot: TaskSnapshot | undefined = runtimeFor(identity).get(params.id ?? '');
+    const snapshot: TaskSnapshot | undefined = ownTask(runtimeFor(identity), params.id ?? '', identity?.userId ?? '');
     if (!snapshot) {
       sendJson(res, 404, { error: 'not_found' });
       return;
@@ -138,7 +151,7 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
   router.get('/api/v1/tasks/:id/stream', ({ req, res, params, query, identity }) => {
     const taskId = params.id ?? '';
     const runtime = runtimeFor(identity);
-    if (!runtime.get(taskId)) {
+    if (!ownTask(runtime, taskId, identity?.userId ?? '')) {
       sendJson(res, 404, { error: 'not_found' });
       return;
     }
@@ -183,6 +196,11 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
       sendJson(res, 400, { error: 'bad_decision' });
       return;
     }
+    // 别人的任务不给出「审批不存在」以外的信息：直接 404
+    if (!ownTask(runtimeFor(identity), params.id ?? '', identity?.userId ?? '')) {
+      sendJson(res, 404, { error: 'not_found', message: '任务不存在' });
+      return;
+    }
     const ok = runtimeFor(identity).approve(params.id ?? '', params.approvalId ?? '', decision);
     audit.record({
       actor: { id: identity?.userId ?? 'anonymous', role: identity?.role ?? 'anonymous', name: identity?.name ?? '' },
@@ -194,14 +212,4 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
     sendJson(res, ok ? 200 : 404, { ok, decision });
   });
 
-  router.post('/api/v1/tasks/:id/cancel', ({ res, params, identity }) => {
-    const ok = runtimeFor(identity).cancel(params.id ?? '');
-    audit.record({
-      actor: { id: identity?.userId ?? 'anonymous', role: identity?.role ?? 'anonymous', name: identity?.name ?? '' },
-      action: 'task.cancel',
-      target: params.id ?? '',
-      outcome: ok ? 'ok' : 'error',
-    });
-    sendJson(res, ok ? 200 : 404, { ok });
-  });
 }

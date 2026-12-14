@@ -126,6 +126,12 @@ export function useAgentTask() {
     state.error = message;
   }
 
+  /** 追问已受理：把状态切回运行中，否则上一轮的 completed 会让输入区误以为可以再发 */
+  function markRunning(): void {
+    state.status = 'running';
+    state.error = '';
+  }
+
   async function decide(decision: ApprovalDecision): Promise<void> {
     const current = state.approval;
     if (!current || !state.taskId) return;
@@ -150,5 +156,5 @@ export function useAgentTask() {
 
   const active = computed(() => state.busy || state.status === 'running');
 
-  return { state, active, start, attach, fail, decide, cancel, reset, dispose };
+  return { state, active, start, attach, fail, markRunning, decide, cancel, reset, dispose };
 }

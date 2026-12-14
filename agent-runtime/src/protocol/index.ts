@@ -115,6 +115,7 @@ export function createProtocolContext(options: {
   workspaceRoot: string;
   deps?: ProtocolDeps;
   agentId?: string;
+  taskId?: string;
   permissionMode?: 'default' | 'plan' | 'bypass';
   state?: ProtocolContext['state'];
 }): ProtocolContext {
@@ -123,6 +124,7 @@ export function createProtocolContext(options: {
     state: options.state ?? stateFor(options.workspaceRoot),
     deps: { ...globalDeps, ...(options.deps ?? {}) },
     agentId: options.agentId,
+    taskId: options.taskId,
     permissionMode: options.permissionMode ?? 'default',
   };
 }
@@ -203,7 +205,7 @@ export function toKernelSpec(tool: Tool, deps?: ProtocolDeps): ToolSpec {
     description: typeof tool.description({}) === 'string' ? String(tool.description({})) : tool.name,
     parameters: promptParameters(tool.inputSchema),
     async handler(args, ctx: ToolContext): Promise<KernelToolResult> {
-      const protocolCtx = createProtocolContext({ workspaceRoot: ctx.workspace.root, deps, agentId: ctx.user.id });
+      const protocolCtx = createProtocolContext({ workspaceRoot: ctx.workspace.root, deps, agentId: ctx.user.id, taskId: ctx.taskId });
       try {
         const out = await runProtocolTool(tool.name, args, protocolCtx);
         return { ok: true, digest: summarize(out.data), data: out.data };

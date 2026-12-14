@@ -30,7 +30,7 @@ export const AGENT_PROFILES: Record<AgentPlatform, AgentProfile> = {
     core: [
       'kb.search', 'fs.list', 'fs.read', 'fs.write', 'fs.edit', 'fs.locate',
       'doc.write', 'page.build', 'visual.build', 'office.read', 'office.export',
-      'memory.search', 'memory.save', 'ToolSearch',
+      'memory.search', 'memory.save', 'AskUserQuestion', 'ToolSearch',
     ],
     note: '教学 Agent：读教材与资料、写教案与交互课件、生成 3D/动画演示；高级工具可通过 ToolSearch 按需加载',
   },
@@ -68,7 +68,7 @@ export const AGENT_PROFILES: Record<AgentPlatform, AgentProfile> = {
     core: [
       'kb.search', 'fs.list', 'fs.read', 'fs.locate',
       'doc.write', 'explain.build', 'visual.build', 'office.read',
-      'memory.search', 'ToolSearch',
+      'memory.search', 'AskUserQuestion', 'ToolSearch',
     ],
     note: '学习 Agent：仅检索公开课程库与个人上传资料，采用启发式引导与可视化动画讲解',
   },

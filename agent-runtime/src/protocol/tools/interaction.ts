@@ -8,10 +8,12 @@ import { deferredToolNames, searchToolSpace } from '../tool-space.ts';
 const OptionSchema: JsonSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['label', 'description'],
+  // description 在 Claude Code 原型里是必填，但模型经常只给 label 就直接提问。
+  // 这里放宽成可选：选项说明是锦上添花，不该让整次提问因为缺一句说明就失败。
+  required: ['label'],
   properties: {
     label: { type: 'string', description: '选项显示文本（1-5 词）' },
-    description: { type: 'string', description: '选项含义与影响' },
+    description: { type: 'string', description: '选项含义与影响（可选）' },
   },
 };
 
@@ -65,7 +67,7 @@ export const askUserQuestionTool: Tool<JsonSchema> = buildTool({
     const ask = ctx.deps.ask;
     if (!ask) throw new Error('没有交互通道：无法向用户提问（非交互模式下应改用默认值并说明假设）');
     const questions = (args.questions as Question[]) ?? [];
-    const answers = await ask(questions);
+    const answers = await ask(questions, ctx.taskId);
     return { data: { questions, answers, annotations: {} } };
   },
 });

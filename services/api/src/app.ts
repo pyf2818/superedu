@@ -39,6 +39,7 @@ import { registerSettingsVersionRoutes } from './routes/settings-history.ts';
 import { loadSavedModelEnv, savedProfileApplied } from './model-profile.ts';
 import { registerMetaRoutes } from './routes/meta.ts';
 import { registerTaskRoutes } from './routes/tasks.ts';
+import { registerTaskActionRoutes } from './routes/task-actions.ts';
 import { registerSessionRoutes } from './routes/sessions.ts';
 import { SessionStore } from './session/store.ts';
 import { registerWorkspaceRoutes } from './routes/workspace.ts';
@@ -138,6 +139,7 @@ export function createApp(opts: AppOptions): App {
   registerKbManageRoutes(router, kb, audit);
   registerPracticeRoutes(router, practice, practiceStore, opts.workspaceRoot, audit, safety);
   registerTaskRoutes(router, runtimeFor, kb, audit);
+  registerTaskActionRoutes(router, runtimeFor, audit);
   registerSessionRoutes(router, runtimeFor, kb, audit, sessions);
   registerWorkspaceRoutes(router, workspaces, audit);
   registerArtifactRoutes(router, rootFor);

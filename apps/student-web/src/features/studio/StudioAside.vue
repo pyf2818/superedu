@@ -30,6 +30,7 @@
   <section class="side">
     <h4 class="side__t">接着可以</h4>
     <div class="next">
+      <AppButton size="sm" variant="outline" @click="goPractice">去错题本</AppButton>
       <AppButton
         v-for="item in followUps"
         :key="item.label"
@@ -46,9 +47,12 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useRouter } from 'vue-router';
 import { AgentArtifactCard, AppButton } from '@superedu/ui';
 import type { ArtifactRef, Citation } from '@superedu/sdk';
 import { artifactUrl } from '../../app/api-client.ts';
+
+const router = useRouter();
 
 const props = defineProps<{
   artifacts: ArtifactRef[];
@@ -62,6 +66,11 @@ const emit = defineEmits<{
   closePreview: [];
   pick: [prompt: string];
 }>();
+
+/** 错题本是独立的状态机页面（题库/作答/错题回看），从对话直接跳过去接着复习 */
+function goPractice(): void {
+  void router.push('/practice');
+}
 
 const citationText = computed(() => {
   if (!props.citations.length) return '本轮没有检索到课程资料：可以先把讲义上传到「我的资料」，或直接以教材为准。';

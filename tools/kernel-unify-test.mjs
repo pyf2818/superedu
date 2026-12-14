@@ -33,14 +33,14 @@ const cockpitDir = join(ROOT, 'apps/teacher-web/src/features/cockpit');
 const cockpitFiles = existsSync(cockpitDir) ? readdirSync(cockpitDir).filter((f) => f.endsWith('.vue')) : [];
 ok('驾驶舱页面文件已移除（不靠隐藏导航留死代码）', cockpitFiles.length === 0, cockpitFiles.join(','));
 
-/* 2. 每个 Agent 都拿同一份能力目录：六个入口一个都不能少 */
+/* 2. 每个 Agent 都拿同一份能力目录：每个入口一个都不能少 */
 const AGENT_VIEWS = [
   'apps/teacher-web/src/features/home/HomeView.vue',
   'apps/teacher-web/src/features/teaching/TeachingView.vue',
   'apps/teacher-web/src/features/office/OfficeView.vue',
   'apps/teacher-web/src/features/competition/CompetitionView.vue',
-  'apps/student-web/src/features/tutor/TutorView.vue',
-  'apps/student-web/src/features/visual/VisualView.vue',
+  // 学生端已收成唯一的「助学 Studio」（原 tutor/visual 两页已合并，见 M29 与 V2 方案 5.4）
+  'apps/student-web/src/features/studio/StudioView.vue',
 ];
 for (const view of AGENT_VIEWS) {
   const text = read(view);
@@ -93,6 +93,20 @@ ok('浏览器运行与审批记录对所有登录角色开放', channelRuns.incl
 /* 5. 流式输出是内核事件，不是某个页面的专属能力：任务事件流接口仍在 */
 const tasksRoute = read('services/api/src/routes/tasks.ts');
 ok('任务事件流接口保留（流式输出走同一条通道）', tasksRoute.includes('/api/v1/tasks/:id/stream'));
+
+/* 6. 只有一条执行路径：内核不再有「计划驱动 / 逐步决策」双轨开关 */
+const runtimeIndex = read('agent-runtime/src/index.ts');
+ok('运行时只有一条提交路径（无双内核开关）', !runtimeIndex.includes('SUPEREDU_KERNEL'));
+const runtimeApi = read('agent-runtime/src/runtime-api.ts');
+ok('Runtime 契约里没有第二个内核入口', !runtimeApi.includes('runPi') && !runtimeApi.includes('kernel'));
+ok('产品路径只调用计划驱动内核', (runtimeIndex.match(/runTask\(/g) ?? []).length === 1);
+const piKernel = read('agent-runtime/src/core/kernel-pi.ts');
+ok('pi 内核已明确标注为参考实现（不接主链路）', piKernel.includes('参考实现') || piKernel.includes('不接主链路'));
+
+/* 7. 任务归属：别人的任务读不到、取消不了、更不能追加消息 */
+ok('任务快照带归属字段', runtimeApi.includes('ownerId: string'));
+ok('任务路由按归属收口', tasksRoute.includes('ownTask('));
+ok('续跑接口校验归属后再放行', tasksRoute.includes("'/api/v1/tasks/:id/messages'"));
 
 console.log('\n内核统一性自检：通过 ' + passed + ' / ' + (passed + failed));
 if (failed > 0) process.exitCode = 1;
