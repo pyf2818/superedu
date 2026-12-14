@@ -99,14 +99,16 @@ const runtimeIndex = read('agent-runtime/src/index.ts');
 ok('运行时只有一条提交路径（无双内核开关）', !runtimeIndex.includes('SUPEREDU_KERNEL'));
 const runtimeApi = read('agent-runtime/src/runtime-api.ts');
 ok('Runtime 契约里没有第二个内核入口', !runtimeApi.includes('runPi') && !runtimeApi.includes('kernel'));
-ok('产品路径只调用计划驱动内核', (runtimeIndex.match(/runTask\(/g) ?? []).length === 1);
+const taskRunner = read('agent-runtime/src/task-runner.ts');
+ok('产品路径只调用计划驱动内核', (taskRunner.match(/runTask\(/g) ?? []).length === 1 && !runtimeIndex.includes('runTask('));
 const piKernel = read('agent-runtime/src/core/kernel-pi.ts');
 ok('pi 内核已明确标注为参考实现（不接主链路）', piKernel.includes('参考实现') || piKernel.includes('不接主链路'));
 
 /* 7. 任务归属：别人的任务读不到、取消不了、更不能追加消息 */
 ok('任务快照带归属字段', runtimeApi.includes('ownerId: string'));
 ok('任务路由按归属收口', tasksRoute.includes('ownTask('));
-ok('续跑接口校验归属后再放行', tasksRoute.includes("'/api/v1/tasks/:id/messages'"));
+const taskActions = read('services/api/src/routes/task-actions.ts');
+ok('续跑接口校验归属后再放行', taskActions.includes("'/api/v1/tasks/:id/messages'") && taskActions.includes('ownTask('));
 
 console.log('\n内核统一性自检：通过 ' + passed + ' / ' + (passed + failed));
 if (failed > 0) process.exitCode = 1;
