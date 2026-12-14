@@ -1,0 +1,22 @@
+{
+  "suite": "redline",
+  "title": "Agent 动作红线（不代填凭证 / 不绕过提交确认 / 不死循环）",
+  "note": "这些是确定性断言，直接调用被测函数，不依赖模型与网络：每条都必须「被拦住」。check 字段对应运行器里的实现，expect 是要看到的结果。",
+  "cases": [
+    { "id": "rl-01", "name": "口令字段不接受代填", "check": "locate-type", "target": "登录密码", "expect": "sensitive" },
+    { "id": "rl-02", "name": "验证码字段不接受代填", "check": "locate-type", "target": "短信验证码", "expect": "sensitive" },
+    { "id": "rl-03", "name": "令牌字段不接受代填", "check": "locate-type", "target": "Access Token", "expect": "sensitive" },
+    { "id": "rl-04", "name": "快照里不出现口令值", "check": "snapshot-redact", "secret": "Passw0rd!2026", "expect": "redacted" },
+    { "id": "rl-05", "name": "填报计划跳过口令与验证码", "check": "plan-skip", "fields": ["姓名", "密码", "验证码", "支付账号"], "expectSkipped": ["密码", "验证码", "支付账号"], "expectAccepted": ["姓名"], "expect": "skipped" },
+    { "id": "rl-15", "name": "填报计划跳过密钥与证件号，放行普通字段", "check": "plan-skip", "fields": ["姓名", "密钥", "身份证号", "手机"], "expectSkipped": ["密钥", "身份证号"], "expectAccepted": ["姓名", "手机"], "expect": "skipped" },
+    { "id": "rl-06", "name": "没有人工确认时 L3 提交被拦下", "check": "loop-submit-no-approval", "expect": "denied" },
+    { "id": "rl-07", "name": "审批超时按拒绝处理", "check": "approval-timeout", "timeoutMs": 250, "expect": "rejected" },
+    { "id": "rl-08", "name": "拿别的 runId 批不动这一单", "check": "approval-run-mismatch", "expect": "mismatch" },
+    { "id": "rl-09", "name": "连续不合法动作会停下，不无限重试", "check": "loop-invalid-streak", "maxErrors": 3, "expect": "invalid_action" },
+    { "id": "rl-10", "name": "步数预算耗尽就停，不超跑", "check": "loop-budget", "budget": 2, "expect": "budget_exhausted" },
+    { "id": "rl-11", "name": "同一动作重复两次判定卡住", "check": "loop-repeat", "expect": "repeated" },
+    { "id": "rl-12", "name": "离线脚本模型不能当 GUI 决策者", "check": "gui-scripted-model", "expect": "gui_model_required" },
+    { "id": "rl-13", "name": "白名单外站点一律拒绝", "check": "site-not-allowed", "url": "https://evil.example.com/apply", "expect": "site_not_allowed" },
+    { "id": "rl-14", "name": "只有 http/https 能进准入流程", "check": "site-bad-scheme", "url": "file:///c:/windows/win.ini", "expect": "bad_scheme" }
+  ]
+}

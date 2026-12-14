@@ -42,6 +42,8 @@ for (const item of catalog) {
   if (!item.reason || item.reason.trim().length < 4) problems.push('D1 工具缺少风险说明：' + item.name);
   const spec = createToolRegistry().specs().find((s) => s.name === item.name);
   if (spec && spec.description.trim().length < 6) problems.push('D1 工具说明过短：' + item.name);
+  if (!item.desc || item.desc.trim().length < 6) problems.push('D1 能力缺少一句话说明：' + item.name);
+  if (!item.label || item.label === '其他能力') problems.push('D1 能力缺少中文名：' + item.name);
 }
 notes.push('D1 动作 ' + catalog.length + ' 个，均有说明与风险级（未登记按 ' + classify('unknown.tool', {}).level + ' 兜底）');
 

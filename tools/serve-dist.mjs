@@ -6,9 +6,11 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { extname, join, resolve } from 'node:path';
+import { listenHost, logAccess } from '../services/api/src/http/lan.ts';
 
 const root = resolve(process.cwd(), process.argv[2] ?? 'apps/student-web/dist');
 const port = Number(process.argv[3] ?? 5180);
+const host = listenHost(process.env);
 const apiTarget = process.env.SUPEREDU_PROXY ?? 'http://localhost:8787';
 
 const MIME = {
@@ -51,6 +53,8 @@ server.on('error', (err) => {
   console.error('端口 ' + port + ' 不可用：' + err.message);
   process.exit(1);
 });
-server.listen(port, () => {
-  console.log('[serve-dist] ' + root + ' → http://localhost:' + port + '（/api → ' + apiTarget + '）');
+server.listen(port, host, () => {
+  const urls = logAccess('serve-dist', '静态站点', port);
+  console.log('[serve-dist] ' + root + '（/api → ' + apiTarget + '）');
+  void urls;
 });

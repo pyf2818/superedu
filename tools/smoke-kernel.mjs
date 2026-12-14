@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createAuthKit } from './smoke-auth.mjs';
+import { withModelStub } from './fixtures/model-stub-env.mjs';
 
 const PORT = Number(process.env.KERNEL_PORT ?? 8791);
 const BASE = 'http://localhost:' + PORT + '/api/v1';
@@ -72,7 +73,7 @@ let child;
 async function main() {
   child = spawn(process.execPath, ['services/api/src/server.ts'], {
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, SUPEREDU_KERNEL: 'pi', SUPEREDU_PORT: String(PORT), SUPEREDU_WORKSPACE: WORKSPACE },
+    env: withModelStub({ SUPEREDU_KERNEL: 'pi', SUPEREDU_PORT: String(PORT), SUPEREDU_WORKSPACE: WORKSPACE }),
   });
   child.stdout.on('data', () => {});
   child.stderr.on('data', (buf) => process.stderr.write('[api] ' + String(buf)));

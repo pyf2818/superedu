@@ -25,8 +25,12 @@ const catalog = buildCatalog(specs);
 
 console.log('\n[1] 全覆盖：每个动作都能在目录里查到');
 check('目录条数与注册表一致', catalog.length === specs.length, '目录=' + catalog.length + ' 注册表=' + specs.length);
-check('每条都有分组与中文标签', catalog.every((c) => c.group && c.label && c.label !== '其他能力' || c.label === '其他能力'),
+check('每条都有中文标签且不留「其他能力」', catalog.every((c) => c.label && c.label !== '其他能力'),
   [...new Set(catalog.map((c) => c.label))].slice(0, 6).join('、'));
+check('每条都有一句话说明（面板不能只甩英文名）', catalog.every((c) => c.desc && c.desc.trim().length >= 6),
+  catalog.filter((c) => !c.desc || c.desc.trim().length < 6).map((c) => c.name).join(',') || '全部有说明');
+check('说明不重复堆同一句（同一分组内各自不同）',
+  groupCatalog(catalog).every((g) => new Set(g.items.map((i) => i.desc)).size === g.items.length));
 
 console.log('\n[2] 风险级与分级表同源（不许目录自己编一套）');
 const mismatch = catalog.filter((c) => c.risk !== classify(c.name, {}).level);
@@ -47,8 +51,11 @@ check('只读检索不被标成产物动作', !producers.includes('kb.search'));
 
 console.log('\n[5] 分组视图稳定：同分组聚在一起，顺序可复现');
 const groups = groupCatalog(catalog);
-check('分组数合理', groups.length >= 5, groups.map((g) => g.group).join(','));
+check('分组数合理（不许一个工具一个分区）', groups.length >= 5 && groups.length <= 30, '分组=' + groups.length + '：' + groups.map((g) => g.group).join(','));
 check('每组都有条目', groups.every((g) => g.items.length > 0));
+check('每个分组都有中文名', groups.every((g) => g.label && g.label !== '其他能力'), groups.map((g) => g.label).join(' '));
+check('协议能力被归进有意义的分区（不是以工具名当分区）',
+  catalog.filter((c) => c.origin === 'protocol').every((c) => ['file', 'search', 'exec', 'task', 'team', 'ask', 'plan', 'session', 'worktree', 'cron', 'link'].includes(c.group)));
 check('两次构建结果一致（顺序稳定）', JSON.stringify(groupCatalog(buildCatalog(specs))) === JSON.stringify(groups));
 check('单项转换幂等', JSON.stringify(toCapability(specs[0])) === JSON.stringify(toCapability(specs[0])));
 

@@ -59,6 +59,19 @@ export function createAuthKit({ base, accounts = ACCOUNTS }) {
     return cookie;
   }
 
+  /** 连接复用保险：本地服务与脚本之间偶发 ECONNRESET（旧连接被回收），只对「传输层失败」重试一次 */
+  async function send(path, init) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await fetch(base + path, init);
+      } catch (err) {
+        const code = err?.cause?.code ?? '';
+        if (attempt >= 1 || !/ECONNRESET|ECONNREFUSED|socket hang up/.test(String(code))) throw err;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    }
+  }
+
   /** as 可显式指定身份：'none' 表示匿名请求（用于验证未登录必须被拦），缺省按请求声明推断 */
   async function json(path, init, as) {
     const headers = { ...(init?.headers ?? {}) };
@@ -66,14 +79,14 @@ export function createAuthKit({ base, accounts = ACCOUNTS }) {
       const key = typeof as === 'string' ? as : pickSession(path, init, accounts);
       headers.Cookie = await loginAs(key);
     }
-    const res = await fetch(base + path, { ...init, headers });
+    const res = await send(path, { ...init, headers });
     return { status: res.status, body: await res.json().catch(() => null) };
   }
 
   /** 资产类请求（产物预览、比赛文件下载）：浏览器由同源 Cookie 自动带上，脚本这里显式补会话 */
   async function authFetch(path, init) {
     const headers = { ...(init?.headers ?? {}), Cookie: await loginAs('teacher') };
-    return fetch(base + path, { ...init, headers });
+    return send(path, { ...init, headers });
   }
 
   /** 认证与越权防线：未登录必拦、冒名必拒、登出即失效 */

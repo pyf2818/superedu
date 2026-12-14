@@ -6,7 +6,7 @@ import { Buffer } from 'node:buffer';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deliverableNames, formatOf, render } from '../services/render/src/index.ts';
+import { deliverableName, deliverableNames, exportArtifact, exportKindOf, exportTargetsOf, formatOf, render } from '../services/render/src/index.ts';
 
 let pass = 0;
 const fail = [];
@@ -81,6 +81,33 @@ console.log('\n[5] 可交付文件名：非法字符被替换');
 const names = deliverableNames('第 3 章/函数:教案', ['html', 'pdf']);
 check('斜杠与冒号被替换', names.every((n) => !/[\\/:*?"<>|]/.test(n)), names.join(' , '));
 check('扩展名与格式一致', names[0].endsWith('.html') && names[1].endsWith('.pdf'));
+
+console.log('\n[6] 导出分派：源类型收敛可用格式，转换交给同一个内核');
+check('md 可导出 pdf/docx/pptx/xlsx', exportTargetsOf('教案.md').join('/') === 'pdf/docx/pptx/xlsx', exportTargetsOf('教案.md').join('/'));
+check('html 只能导出 pdf', exportTargetsOf('课件.html').join('/') === 'pdf');
+check('csv 只能导出 xlsx', exportTargetsOf('成绩.csv').join('/') === 'xlsx');
+check('已是 docx 不再二次导出', exportTargetsOf('教案.docx').length === 0);
+check('源类型识别覆盖 md/tsv', exportKindOf('教案.markdown') === 'markdown' && exportKindOf('成绩.tsv') === 'table');
+check('导出件名替换非法字符', deliverableName('第3章/函数:教案.md', 'PDF') === '第3章_函数_教案.pdf', deliverableName('第3章/函数:教案.md', 'PDF'));
+
+const wordOut = await exportArtifact({ source: '教案.md', text: md, format: 'docx', workDir });
+check('md→docx 出真 zip 且文件名跟着源名', wordOut.ok && wordOut.fileName === '教案.docx' && wordOut.bytes[0] === 0x50 && wordOut.bytes[1] === 0x4b, wordOut.note);
+check('docx 说明写清段落规模', /Word 文稿/.test(wordOut.note), wordOut.note);
+
+const sheetOut = await exportArtifact({ source: '成绩.csv', text: '姓名,分数\n小林,90\n小周,88', format: 'xlsx', workDir });
+check('csv→xlsx 回带行列数', sheetOut.ok && sheetOut.rows === 3 && sheetOut.cols === 2, sheetOut.note);
+
+const pdfOut = await exportArtifact({ source: '教案.md', text: md, format: 'pdf', workDir });
+if (pdfOut.ok) {
+  check('md→pdf 由真实浏览器排版（%PDF 头）', Buffer.from(pdfOut.bytes.subarray(0, 4)).toString('latin1') === '%PDF', pdfOut.note);
+} else {
+  check('无浏览器时导出失败分类为 export_failed', pdfOut.code === 'export_failed' && /浏览器/.test(pdfOut.note), pdfOut.note);
+}
+
+const badFormat = await exportArtifact({ source: '教案.md', text: md, format: 'txt', workDir });
+check('非法目标格式：bad_format 并回可用清单', !badFormat.ok && badFormat.code === 'bad_format' && badFormat.allowed.join('/') === 'pdf/docx/pptx/xlsx', badFormat.note);
+const wrongKind = await exportArtifact({ source: '教案.docx', text: 'x', format: 'pptx', workDir });
+check('类型不匹配：unsupported_convert 而不是硬转', !wrongKind.ok && wrongKind.code === 'unsupported_convert' && wrongKind.allowed.length === 0, wrongKind.note);
 
 console.log('\n结果：通过 ' + pass + ' 项，失败 ' + fail.length + ' 项' + (fail.length ? '（' + fail.join('、') + '）' : ''));
 process.exit(fail.length ? 1 : 0);

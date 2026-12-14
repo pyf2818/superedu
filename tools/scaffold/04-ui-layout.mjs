@@ -456,7 +456,7 @@ w(PKG + 'chat/ComposerBox.vue', [
   "import AppIcon from '../primitives/AppIcon.vue';",
   '',
   'const props = withDefaults(defineProps<{ modelValue: string; placeholder?: string }>(), {',
-  "  placeholder: '描述你要完成的任务，或输入 / 选择技能、知识库…',",
+  "  placeholder: '描述你要完成的任务，需要材料时用知识库检索…',",
   '});',
   "const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: [value: string] }>();",
   '',

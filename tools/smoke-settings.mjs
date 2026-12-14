@@ -36,6 +36,44 @@ export async function settingsFlow(ctx) {
   const student = await json('/settings/prefs?role=student');
   record('学生读取到独立偏好', student.status === 200 && student.body?.prefs?.role === 'student', 'theme=' + student.body?.prefs?.theme);
 
+  // 工作台偏好（设置窗口「通用」分区）：默认值、非法值拒收、落盘、版本可见
+  record('工作台偏好带默认值', reread.body?.prefs?.workbench?.startPage === 'home'
+    && reread.body?.prefs?.workbench?.defaultSandbox === 'workspace-write'
+    && typeof reread.body?.prefs?.workbench?.sessionListSize === 'number',
+    JSON.stringify(reread.body?.prefs?.workbench ?? null));
+
+  const badStart = await json('/settings/prefs', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'teacher', patch: { workbench: { startPage: 'nowhere' } } }),
+  });
+  record('非法启动页被拒（不静默改默认值）', badStart.status === 400, 'status=' + badStart.status + ' error=' + (badStart.body?.error ?? ''));
+
+  const badSandbox = await json('/settings/prefs', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'teacher', patch: { workbench: { defaultSandbox: 'root' } } }),
+  });
+  record('非法写权限被拒', badSandbox.status === 400, 'status=' + badSandbox.status);
+
+  const wbSaved = await json('/settings/prefs', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'teacher', patch: { workbench: {
+      startPage: 'teaching', defaultSandbox: 'read-only', sessionListSize: 20, compactSidebar: true, autoOpenArtifact: false,
+    } } }),
+  });
+  const wb = wbSaved.body?.prefs?.workbench ?? {};
+  record('工作台偏好保存生效', wbSaved.status === 200 && wb.startPage === 'teaching' && wb.defaultSandbox === 'read-only'
+    && wb.sessionListSize === 20 && wb.compactSidebar === true && wb.autoOpenArtifact === false, JSON.stringify(wb));
+
+  const wbBack = await json('/settings/prefs?role=teacher');
+  record('工作台偏好持久化可回读', wbBack.body?.prefs?.workbench?.startPage === 'teaching', 'startPage=' + wbBack.body?.prefs?.workbench?.startPage);
+
+  const wbClamp = await json('/settings/prefs', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'teacher', patch: { workbench: { sessionListSize: 9999 } } }),
+  });
+  const clamped = wbClamp.body?.prefs?.workbench?.sessionListSize;
+  record('会话列表条数被收敛到可选范围', clamped === 20, 'sessionListSize=' + clamped);
+
   const shortKey = await json('/settings/model-key', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ role: 'teacher', action: 'set', apiKey: 'short' }),
@@ -111,6 +149,8 @@ export async function settingsFlow(ctx) {
   const afterRollback = await json('/settings/prefs?role=teacher');
   record('回滚结果已落盘可回读', afterRollback.body?.prefs?.theme === targetVersion?.theme, 'theme=' + afterRollback.body?.prefs?.theme);
   record('回滚不恢复已删除的密钥（密钥需重新填写）', afterRollback.body?.prefs?.model?.hasKey === false);
+  record('回滚一并恢复工作台偏好', afterRollback.body?.prefs?.workbench?.startPage === 'home',
+    'startPage=' + afterRollback.body?.prefs?.workbench?.startPage);
   record('回滚本身也记为一条新版本（可继续回溯）', rolled.body?.restored?.fromVersion === targetVersion?.version
     && rolled.body?.restored?.version > targetVersion?.version,
     '新版本=v' + rolled.body?.restored?.version + ' 来源=v' + rolled.body?.restored?.fromVersion);

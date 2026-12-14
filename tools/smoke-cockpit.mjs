@@ -2,7 +2,7 @@
  * 驾驶舱与治理冒烟（M7 第二批）：验证「先演示后执行」与审计/用量只读口径。
  * 原则：
  *   1. 不承认「假装执行」：任何一步声称已操作电脑都算失败；
- *   2. 权限在接口层收口：学生角色一律 403，管理角色才可读审计与用量；
+ *   2. 能力不按角色切：每个 Agent 的内核相同（学生也能发起电脑控制会话），后台审计/用量仍只对管理角色开放；
  *   3. 清单文件名必须收敛，目录穿越一律 404。
  */
 export async function cockpitFlow(ctx) {
@@ -17,11 +17,22 @@ export async function cockpitFlow(ctx) {
     '应用 ' + (cfg.apps?.length ?? 0) + ' / 站点 ' + (cfg.sites?.length ?? 0) + ' / 禁止 ' + (cfg.blocked?.length ?? 0));
   record('桌面通道状态如实标注为未接入', cfg.channel === 'not_connected', String(cfg.channel));
 
-  const denied = await json('/cockpit/sessions', {
+  const caps = await json('/meta/capabilities');
+  const capGroups = (caps.body?.groups ?? []).map((g) => g.group);
+  record('能力目录一次给全（工具分组 + 通道 + 分级，不按角色裁剪）',
+    caps.status === 200 && (caps.body?.total ?? 0) >= 15 && capGroups.includes('computer') && capGroups.includes('browser')
+      && Boolean(caps.body?.channel) && (caps.body?.levels?.length ?? 0) >= 4,
+    '动作 ' + (caps.body?.total ?? 0) + ' 个 / 分组 ' + capGroups.length + ' 个');
+  record('能力目录说明通道真实状态（浏览器/电脑控制各有说法）',
+    typeof caps.body?.channel?.browser === 'string' && typeof caps.body?.channel?.computer === 'string',
+    String(caps.body?.channel?.note ?? '').slice(0, 30));
+
+  const studentSession = await json('/cockpit/sessions', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ goal: '汇总报名表', role: 'student', userId: 'u-student-001' }),
   });
-  record('学生角色发起驾驶舱会话被拒', denied.status === 403, 'status=' + denied.status);
+  record('学生 Agent 也能发起电脑控制会话（内核相同，不是角色配额）',
+    studentSession.status === 202 && Boolean(studentSession.body?.taskId), 'status=' + studentSession.status);
 
   const session = await json('/cockpit/sessions', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -37,9 +48,11 @@ export async function cockpitFlow(ctx) {
   record('事件流出现 computer.plan 工具调用',
     events.some((e) => e.type === 'tool.start' && e.tool === 'computer.plan'));
   const observeEnd = events.find((e) => e.type === 'tool.end' && e.tool === 'computer.observe');
-  record('观察工具如实报告通道未接入（未编造窗口内容）',
-    Boolean(observeEnd) && observeEnd.status === 'ok' && /未接入/.test(String(observeEnd.resultDigest ?? '')),
-    String(observeEnd?.resultDigest ?? '').slice(0, 40));
+  const observeDigest = String(observeEnd?.resultDigest ?? '');
+  record('观察工具报告真实窗口或如实说不可用（不编造点击）',
+    Boolean(observeEnd) && (/读取真实桌面：\d+ 个窗口/.test(observeDigest) || /不可用/.test(observeDigest))
+      && !/已点击|已键入|已执行/.test(observeDigest),
+    observeDigest.slice(0, 40));
 
   const plans = await json('/cockpit/plans');
   const latest = plans.body?.items?.[0];
@@ -55,11 +68,13 @@ export async function cockpitFlow(ctx) {
     record('清单不含「已执行/已点击」这类不实表述',
       !/已执行|已操作电脑|已点击/.test(JSON.stringify(steps)));
 
-    const decideDenied = await json('/cockpit/decisions', {
+    const studentDecide = await json('/cockpit/decisions', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ planFile: latest.file, decision: 'approve', role: 'student' }),
     });
-    record('学生角色不能登记执行决定', decideDenied.status === 403, 'status=' + decideDenied.status);
+    record('学生 Agent 的决定同样留痕且不执行',
+      studentDecide.status === 200 && studentDecide.body?.recorded === true && studentDecide.body?.executed === false,
+      'status=' + studentDecide.status);
 
     const approve = await json('/cockpit/decisions', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

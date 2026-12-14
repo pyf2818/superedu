@@ -21,10 +21,13 @@ import { cockpitFlow } from './smoke-cockpit.mjs';
 import { orgSafetyFlow } from './smoke-safety.mjs';
 import { browserFlow } from './smoke-browser.mjs';
 import { createAuthKit } from './smoke-auth.mjs';
+import { withModelStub } from './fixtures/model-stub-env.mjs';
 
-const BASE = process.env.SUPEREDU_API ?? 'http://localhost:8787/api/v1';
-const WORKSPACE = process.env.SUPEREDU_WORKSPACE ?? join(process.cwd(), '.superedu-workspace');
 const withSpawn = process.argv.includes('--spawn');
+/** --spawn 时用独立端口和一次性工作区：不跟已运行的开发服务抢 8787，也不往开发工作区写假数据 */
+const SPAWN_PORT = Number(process.env.SUPEREDU_SMOKE_PORT ?? 8899);
+const BASE = process.env.SUPEREDU_API ?? (withSpawn ? 'http://localhost:' + SPAWN_PORT + '/api/v1' : 'http://localhost:8787/api/v1');
+const WORKSPACE = process.env.SUPEREDU_WORKSPACE ?? join(process.cwd(), '.tmp', 'smoke-workspace');
 const checks = [];
 
 function record(name, ok, detail = '') {
@@ -187,7 +190,11 @@ async function tutorFlow() {
 let child;
 async function main() {
   if (withSpawn) {
-    child = spawn(process.execPath, ['services/api/src/server.ts'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    // 自己拉起的服务跑在独立工作区：冒烟里的假源、假账号不能落到开发用的 .superedu-workspace 里
+    child = spawn(process.execPath, ['services/api/src/server.ts'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: withModelStub({ SUPEREDU_WORKSPACE: WORKSPACE, SUPEREDU_PORT: String(SPAWN_PORT) }),
+    });
     child.stdout.on('data', () => {});
     child.stderr.on('data', (buf) => process.stderr.write('[api] ' + String(buf)));
   }

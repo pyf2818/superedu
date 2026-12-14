@@ -83,11 +83,9 @@ export async function browserFlow(ctx) {
       (status.body?.sites ?? []).some((s) => s.source === 'builtin') && (status.body?.redlines ?? []).length >= 5,
       '站点 ' + (status.body?.sites?.length ?? 0) + ' 条 / 红线 ' + (status.body?.redlines?.length ?? 0) + ' 类');
 
-    const studentDenied = await json('/channel/browser/runs', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: enroll, fields: [{ name: 'name', value: '小林' }], submit: false, role: 'student' }),
-    }, 'student');
-    record('学生角色使用浏览器通道被拒（403）', studentDenied.status === 403, 'status=' + studentDenied.status);
+    const studentRead = await json('/channel/browser/status', undefined, 'student');
+    record('学生 Agent 也能读浏览器通道状态（能力不按角色切，安全靠白名单与 L3 审批）',
+      studentRead.status === 200 && typeof studentRead.body?.state === 'string', 'status=' + studentRead.status);
 
     if (state !== 'ready') {
       record('本机未检测到可驱动浏览器：真实填报/提交断言如实跳过（重跑前请安装 Edge/Chrome）', true,
