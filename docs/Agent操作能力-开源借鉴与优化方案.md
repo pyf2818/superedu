@@ -118,6 +118,10 @@
 
 ---
 
+> **落地进展（M13）**：**G1 已完成**（`tools/browser/snapshot.ts`，句柄+代次+脱敏+截断，真机校验口令不泄露）；
+> **G2 已完成核心**（`tools/gui/action-space.ts` 声明式动作空间 + `core/gui-loop.ts` 单步循环 + `tools/gui/cdp-driver.ts` 真浏览器驱动，
+> `npm run test:gui` **37/37**，含真机端到端把页面标题改成 `saved:小林/软件2301`）。
+> **未接线**：`/channel/browser/runs` 还没切到 gui 模式；G3–G6 未动。详见 `docs/M13-落地说明-观察序列化与决策循环.md`。
 ## 五、分阶段落地与验收
 
 | 阶段 | 内容 | 改动面 | 验收（可执行） |

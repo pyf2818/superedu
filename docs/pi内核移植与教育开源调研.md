@@ -151,4 +151,30 @@ runAgentLoop(prompts, ctx, cfg, emit, signal, streamFn)
 - **仍然刻意不照抄的**（写了理由，不是遗漏）：
   - 上游 `Agent` 用 `EventStream` + `subscribe` 做多消费者广播，我们保留 `emit` 回调即可满足 SSE 单通道，少一层抽象；
   - 上游内置 compaction / session tree / RPC / TUI 四个子系统，我们先只接 compaction 钩子的位置（`prepareNextTurn`），不搬 `tui` 与 `chord`（终端与音乐插件，与教学场景无关）；
-  - 上游没有审批弹窗、没有沙箱、没有审计，这三样是我们的硬需求，**必须自己加**，不能因为"照搬"而丢。
+  - 上游没有审批弹窗、没有沙箱、没有审计，这三样是我们的硬需求，**必须自己加**，不能因为"照搬"而丢。---
+
+## 七、怎么切到 pi 内核（此前只在代码里，没进文档与部署样例）
+
+切换开关是**环境变量**，不是改代码：
+
+```bash
+SUPEREDU_KERNEL=pi   node services/api/src/server.ts   # 逐步决策内核（对齐 pi 语义）
+SUPEREDU_KERNEL=plan node services/api/src/server.ts   # 默认：计划驱动内核
+```
+
+- **代码位置**：`agent-runtime/src/core/loop.ts` 第 86–87 行判定；`plan` 走原计划步骤执行，`pi` 走 `runKernelPath → runPiTask`。两条路径共用同一套 `tools / gate / events / checkpoints`，前端契约（`plan.updated`、`task.completed`、SSE 帧形状）不变。
+- **默认值**：`plan`。原因是不依赖真实模型的场景（离线脚本模型、演示）计划驱动更可预期；`pi` 的价值在"页面/环境会变、需要边看边决定"的任务。
+- **已写入 `deploy/.env.example`**（注释形式给出取值与验证命令），部署时按需打开。
+- **验收命令**：`npm run test:pi`（`pi-loop` 22 项 + `pi-adapter` 12 项 + `pi-kernel` 13 项）与 `npm run smoke:kernel`（真服务 + 真会话，启动即 `SUPEREDU_KERNEL=pi`，11 项）。
+
+### 各模块与 pi 内核的实际关系（本轮核对）
+
+| 模块 | 走的入口 | 与 pi 的关系 |
+| --- | --- | --- |
+| 教学备课 / 助学问答 / 办公表格与报送 / 比赛采集 | `submit → runTask`（唯一任务入口） | **同一内核**：`SUPEREDU_KERNEL=pi` 时全部切到逐步决策，无需改模块代码 |
+| 浏览器 GUI 循环（`POST /channel/browser/gui-runs`） | `runGuiBrowserTask → runGuiLoop` | 独立自研循环（观察→决策→执行→校验，含预算/重复/审批/失败上限）。**语义同构但不是 pi 实现**：没有 pi 的 `transformContext` / `afterToolCall` 钩子面 |
+| 浏览器经典填报 / 提交（`POST /channel/browser/runs`） | `runBrowserTask`（固定脚本） | **刻意不对齐 pi**：这条路径靠"固定脚本 + 计划指纹 + 人工确认"保证可复算，不让模型自由改流程 |
+| 电脑控制（驾驶舱） | `routes/cockpit.ts` | 无执行通道（`channel: not_connected`），**谈不上内核对齐** |
+| 文档导出 / 表格解析 | 工具层函数 | 不是 agent，按工具被调用，无需内核 |
+
+一个要如实说明的观察：`npm run smoke:kernel` 那次端到端任务里"工具开合配对"统计是 `start=0 end=0`——离线脚本模型只产出文本、没触发工具调用，所以**端到端验的是"内核切换后事件流/快照/收尾不变"，工具真实执行路径由 `pi-adapter` 的 12 项（真写文件、结果以 digest 回灌、白名单外调不动）覆盖**。接真实模型后再跑一次带工具的任务，才算端到端闭合。
