@@ -12,6 +12,7 @@
   >
     <template #actions>
       <AppTag :tone="nodes.length ? 'neutral' : 'warning'">{{ nodes.length ? nodes.length + ' 个节点' : '待采集' }}</AppTag>
+      <WatchStrip ref="watchStrip" :sources="sources" />
       <AppButton size="sm" variant="ghost" @click="sourceOpen = true">信息源</AppButton>
       <AppButton v-if="active" size="sm" variant="ghost" @click="task.cancel()">停止</AppButton>
       <AppButton v-if="started" size="sm" variant="ghost" @click="newChat">新对话</AppButton>
@@ -106,6 +107,7 @@ import {
 const { catalog: capabilities, error: capabilityError } = useCapabilityCatalog(() => fetchCapabilities('competition'));
 import { useAgentTask } from '../../shared/useAgentTask.ts';
 import NodePreview from './components/side/NodePreview.vue';
+import WatchStrip from './components/WatchStrip.vue';
 import SourceDrawer from './components/side/SourceDrawer.vue';
 import SidePanel from './components/side/SidePanel.vue';
 
@@ -139,7 +141,7 @@ const lastPrompt = ref('');
 const drawerOpen = ref(true);
 const sourceOpen = ref(false);
 const previewing = ref<CompNode | null>(null);
-const composer = ref<{ fill: (text: string) => void } | null>(null);
+const composer = ref<{ fill: (text: string) => void } | null>(null), watchStrip = ref<{ load: () => Promise<void> } | null>(null);
 
 const started = computed(() => Boolean(task.state.taskId));
 const collecting = ref(false);
@@ -204,6 +206,7 @@ async function refresh(): Promise<void> {
   nodes.value = timeline.nodes;
   files.value = fileList.items;
   remote.value = fileList.remote;
+  void watchStrip.value?.load();
 }
 
 async function runCollect(sourceId?: string | unknown): Promise<void> {

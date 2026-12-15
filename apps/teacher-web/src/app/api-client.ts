@@ -134,6 +134,22 @@ export function fetchCompSources(): Promise<{ items: CompSource[]; lastRunAt: st
   return api.get('/competition/sources');
 }
 
+export interface CompWatchView {
+  config: { enabled: boolean; intervalHours: number; withFiles: boolean; lastTriggeredAt?: string; lastResult?: { at: string; okSources: number; failedSources: number; addedNodes: number; error?: string } };
+  failedSources: Array<{ id: string; name: string; lastError: string | null; lastRunAt: string | null }>;
+  totalSources: number;
+}
+
+/** 定时巡检状态：启用与否、上次结果、失败源；只做展示，配置变更在设置/管理入口 */
+export function fetchCompWatch(): Promise<CompWatchView> {
+  return api.get('/competition/watch');
+}
+
+/** 手动触发一轮巡检（教师可用），返回本轮汇总 */
+export function runCompWatch(): Promise<{ result: NonNullable<CompWatchView['config']['lastResult']> }> {
+  return api.post('/competition/watch/run', {});
+}
+
 export interface CompSearchHit {
   title: string;
   url: string;

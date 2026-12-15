@@ -25,6 +25,7 @@
 - `docs/M23-落地说明-HTTPS与反代生产化.md`（**证书只配一半就启动失败**：HTTPS 下 `Secure` Cookie + HSTS，反代按 `X-Forwarded-Proto` 判定，`npm run test:tls` 17 项）
 - `docs/M26-落地说明-资料库.md`（**资料库不是上传表单**：最近/收藏/产物/文档/对外链接/分组/回收站七个分区，正文搜索、新建文档与表格、只读分享链接，`npm run test:library` 45 项 + `npm run smoke:library` 19 项）
 - `docs/教学工作站平台-重构与成熟化方案-V2.md`（**v2.0 总设计方案**：现状审计、行业对标、信息架构收敛、统一 Harness 设计、双主题视觉规范、5 阶段路线图，附执行状态台账）
+- `docs/M35-落地说明-竞赛定时巡检.md`（**赛事源定时重采**：复用既有采集链；LLM 只做规则零命中时的补救，草稿逐条与原文比对、绝不编造日期；失败源如实标记并通知复核，`npm run test:comp-watch` 15 项）
 - `docs/M31-落地说明-OpenAI协议兜底分支修复.md`（**协议对齐真实网关**：缺 id 不再半边降级（调用与结果成对转文本）；DeepSeek 思考模式 `reasoning_content` 独立成流并逐轮回传。四家网关容错差异对照 + 严格配对校验的 mock 网关端到端 19 项，`npm run test:openai-compat`）
 - `docs/M30-落地说明-任务级续跑-内核统一-任务归属与问答通道.md`（**同一个任务里接着问**：计划/历史/产物都连着；产品只有一条内核路径；任务按归属收口；AskUserQuestion 问答通道打通，`npm run test:question` 10 项）
 - `docs/M29-落地说明-会话与真多轮对话.md`（**会话由服务端持有前文**：模型看到的是原生多轮消息链，不是拼进提示词的一段文字；`npm run test:session` 30 项）

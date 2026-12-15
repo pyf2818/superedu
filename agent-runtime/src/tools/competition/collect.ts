@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { extractAttachments, extractNodes, type Attachment, type RawSource, type TimelineNode } from './extract.ts';
+import { extractNodesWithLlm, type LlmExtract } from './extract-llm.ts';
 import { compDir, readState, sortNodes, writeState } from './store.ts';
 
 /** 采集器标识：便于站点方识别来源，也提醒抓取行为是只读的 */
@@ -78,7 +79,7 @@ async function downloadAttachment(
 /** 采集主流程：返回本轮每个源的结果；节点按来源去重后合并进状态 */
 export async function collect(
   root: string,
-  opts: { sourceId?: string; withFiles?: boolean } = {},
+  opts: { sourceId?: string; withFiles?: boolean; extract?: LlmExtract } = {},
 ): Promise<{ runs: Array<{ sourceId: string; status: 'ok' | 'failed'; nodes: number; error?: string }>; nodes: TimelineNode[]; attachments: Attachment[] }> {
   const state = readState(root);
   const targets = opts.sourceId ? state.sources.filter((s) => s.id === opts.sourceId) : state.sources;
@@ -108,7 +109,16 @@ export async function collect(
     // 归一化空白：HTML 标签被替换成空格后，中文句子会被打散（如「自 2025 年 12 月 1 日」），先按行压缩再去除中文之间的空格
     text = text.split(/\r?\n/).map((line) => line.replace(/\s+/g, ' ').replace(/\s*([\u4e00-\u9fa5])\s*/g, '$1').trim()).filter(Boolean).join('\n');
 
-    const nodes = extractNodes(text, source);
+    let nodes = extractNodes(text, source);
+    // 规则零命中时走 LLM 容错抽取：模型可用才试，草稿逐条按原文校验，绝不编造日期
+    if (!nodes.length && opts.extract && text.trim()) {
+      const rescued = await extractNodesWithLlm(text, source, opts.extract, state.nodes);
+      if (rescued.error) source.lastError = '规则未命中，LLM 抽取失败：' + rescued.error;
+      else if (rescued.nodes.length) {
+        nodes = rescued.nodes;
+        source.lastError = undefined;
+      }
+    }
     for (const node of nodes) {
       const dup = state.nodes.some((n) => n.category === node.category && n.dateText === node.dateText && n.evidence.slice(0, 20) === node.evidence.slice(0, 20));
       if (!dup) {

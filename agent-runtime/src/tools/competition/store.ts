@@ -11,12 +11,24 @@ export interface CollectRecord {
   nodes: number;
 }
 
+/** 定时巡检配置与运行概况：只存配置与结果，不存调度器实例（重启后按配置重新启动） */
+export interface WatchConfig {
+  enabled: boolean;
+  /** 巡检间隔（小时），1–168 */
+  intervalHours: number;
+  /** 是否同时下载附件（规程 PDF 等） */
+  withFiles: boolean;
+  lastTriggeredAt?: string;
+  lastResult?: { at: string; okSources: number; failedSources: number; addedNodes: number; error?: string };
+}
+
 export interface CompetitionState {
   sources: RawSource[];
   nodes: TimelineNode[];
   attachments: Attachment[];
   runs: CollectRecord[];
   lastRunAt?: string;
+  watch?: WatchConfig;
 }
 
 export function compDir(root: string): string {
@@ -40,6 +52,7 @@ export function readState(root: string): CompetitionState {
       attachments: raw.attachments ?? [],
       runs: raw.runs ?? [],
       ...(raw.lastRunAt ? { lastRunAt: raw.lastRunAt } : {}),
+      ...(raw.watch ? { watch: raw.watch } : {}),
     };
   } catch {
     return { sources: [], nodes: [], attachments: [], runs: [] };

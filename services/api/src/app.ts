@@ -1,6 +1,6 @@
 /** 应用装配：知识库 → 内核 → 路由。依赖方向始终由外向内，内核不认识 HTTP */
 import { join } from 'node:path';
-import { bindKnowledgeSource, createRuntime, type Runtime } from '../../../agent-runtime/src/index.ts';
+import { bindKnowledgeSource, collectCompetition, createRuntime, type Runtime } from '../../../agent-runtime/src/index.ts';
 import { createRouter, type Router } from './http/router.ts';
 import { seedState } from './kb/seed.ts';
 import { createKnowledgeService, type KnowledgeService } from './kb/service.ts';
@@ -14,6 +14,9 @@ import { registerKbManageRoutes } from './routes/kb-manage.ts';
 import { CurriculumStore } from './curriculum/store.ts';
 import { registerCurriculumRoutes } from './routes/curriculum.ts';
 import { registerCompetitionRoutes } from './routes/competition.ts';
+import { registerCompetitionWatchRoutes } from './routes/competition-watch.ts';
+import { startWatch } from './competition/watch.ts';
+import { llmExtractor } from '../../../agent-runtime/src/tools/competition/extract-llm.ts';
 import { registerCockpitRoutes } from './routes/cockpit.ts';
 import { registerChannelRoutes } from './routes/channel.ts';
 import { registerChannelRunRoutes } from './routes/channel-runs.ts';
@@ -147,7 +150,33 @@ export function createApp(opts: AppOptions): App {
   registerDocRoutes(router, rootFor, audit);
   registerInputRoutes(router, rootFor, audit);
   registerLibraryRoutes(router, rootFor, audit);
+  // 赛事定时巡检：复用既有采集链，失败源的 lastError 由 collect 落盘，这里只汇总并审计通知
+  // 规则抽取零命中时用模型补救（草稿逐条按原文校验，绝不编造日期）；没配模型就只用规则
+  const extractProvider = providers.find((p) => p.available() && p.capabilities.includes('fast.chat'))
+    ?? providers.find((p) => p.available());
+  const competitionWatch = startWatch({
+    root: opts.workspaceRoot,
+    collect: (root, collectOpts) => collectCompetition(root, {
+      ...collectOpts,
+      ...(extractProvider ? { extract: llmExtractor(extractProvider) } : {}),
+    }),
+    onNotice: (notice) => {
+      if (!notice.failedSources.length && !notice.addedNodes) return;
+      audit.record({
+        actor: { id: 'system', role: 'org_admin', name: '赛事巡检' },
+        action: 'competition.watch',
+        target: notice.at,
+        outcome: notice.failedSources.length ? 'error' : 'ok',
+        detail: {
+          failedSources: notice.failedSources,
+          addedNodes: notice.addedNodes,
+          note: notice.failedSources.length ? '解析或抓取失败，需教师打开原文复核；未编造赛程日期' : undefined,
+        },
+      });
+    },
+  });
   registerCompetitionRoutes(router, opts.workspaceRoot);
+  registerCompetitionWatchRoutes(router, opts.workspaceRoot, competitionWatch);
   registerPlazaRoutes(router, opts.workspaceRoot);
   registerPlazaReportRoutes(router, opts.workspaceRoot, safety);
   registerSettingsRoutes(router, opts.workspaceRoot, () => runtime.modelState().label, () => savedProfileApplied(opts.workspaceRoot, opts.env ?? {}), audit);
