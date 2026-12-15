@@ -6,7 +6,9 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 export type ReasoningEffort = 'low' | 'medium' | 'high';
 export type TaskStatus =
   | 'created' | 'planning' | 'awaiting_plan_approval' | 'running' | 'paused'
-  | 'awaiting_approval' | 'needs_revision' | 'completed' | 'failed' | 'cancelled';
+  | 'awaiting_approval' | 'needs_revision' | 'completed' | 'failed' | 'cancelled'
+  /** 服务重启后从检查点恢复：任务没干完，等着继续 */
+  | 'interrupted';
 
 /** 高职/高校教育四级主数据：院系 → 专业（岗课赛证）→ 课程 → 课时单元 */
 export interface MajorEntity {

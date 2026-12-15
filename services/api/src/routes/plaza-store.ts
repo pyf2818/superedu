@@ -3,7 +3,34 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PlazaAuthor, PlazaComment, PlazaMe, PlazaPost, PlazaRole } from '../../../../packages/sdk/src/index.ts';
 
-export type StoredPost = PlazaPost & { likedBy?: string[] };
+/** 作品体积上限：防止有人把整个构建产物塞进来（发布与 Fork 共用同一口径） */
+export const MAX_WORK_BYTES = 256 * 1024;
+
+/** 交互式作品：HTML 正文 + 溯源信息。正文只在沙箱预览时按需下发，不进列表接口 */
+export interface PlazaWork {
+  kind: 'html';
+  html: string;
+  bytes: number;
+  /** Fork 溯源：这份作品是从谁的哪条帖子复制来的 */
+  forkedFrom?: { postId: string; title: string; authorId: string; authorName: string };
+  forkedAt?: number;
+}
+
+/** 一次 Fork 的落账记录：谁在什么时候把哪条作品复制进了自己的工作区 */
+export interface PlazaFork {
+  id: string;
+  postId: string;
+  postTitle: string;
+  authorId: string;
+  authorName: string;
+  forkerId: string;
+  forkerName: string;
+  artifactName: string;
+  bytes: number;
+  at: number;
+}
+
+export type StoredPost = PlazaPost & { likedBy?: string[]; work?: PlazaWork };
 
 export type ReportTarget = 'post' | 'comment';
 export type ReportStatus = 'pending' | 'upheld' | 'dismissed';
@@ -29,6 +56,7 @@ export interface PlazaState {
   comments: PlazaComment[];
   users: Record<string, PlazaMe>;
   reports: StoredReport[];
+  forks: PlazaFork[];
 }
 
 export const IDENTITIES: Record<PlazaRole, PlazaAuthor> = {
@@ -67,6 +95,7 @@ function seed(): PlazaState {
     }],
     comments: [],
     reports: [],
+    forks: [],
     users: {
       [IDENTITIES.teacher.id]: { id: IDENTITIES.teacher.id, name: IDENTITIES.teacher.name, role: 'teacher', following: [ORG.id], favorites: [] },
       [IDENTITIES.student.id]: { id: IDENTITIES.student.id, name: IDENTITIES.student.name, role: 'student', following: [ORG.id], favorites: [] },
@@ -87,6 +116,7 @@ export function load(root: string): PlazaState {
     raw.comments ??= [];
     raw.users ??= {};
     raw.reports ??= [];
+    raw.forks ??= [];
     return raw;
   } catch {
     return seed();
@@ -104,7 +134,7 @@ export function me(state: PlazaState, viewer: PlazaViewer): PlazaMe {
 
 /** 按当前身份投影帖子：点赞/收藏属于「我的视角」，不能塞回帖子本身 */
 export function project(state: PlazaState, post: StoredPost, viewer: PlazaMe): PlazaPost {
-  const { likedBy, ...rest } = post;
+  const { likedBy, work, ...rest } = post;
   const likes = likedBy ?? [];
   return {
     ...rest,
@@ -113,6 +143,17 @@ export function project(state: PlazaState, post: StoredPost, viewer: PlazaMe): P
     likedByMe: likes.includes(viewer.id),
     favoritedByMe: viewer.favorites.includes(post.id),
     commentCount: state.comments.filter((c) => c.postId === post.id).length,
+    // 作品正文不进列表接口：几十 KB 的 HTML 会把整个列表拖垮，正文按需走沙箱预览
+    ...(work
+      ? {
+          work: {
+            kind: work.kind,
+            bytes: work.bytes,
+            ...(work.forkedFrom ? { forkedFrom: work.forkedFrom } : {}),
+            ...(work.forkedAt ? { forkedAt: work.forkedAt } : {}),
+          },
+        }
+      : {}),
   };
 }
 

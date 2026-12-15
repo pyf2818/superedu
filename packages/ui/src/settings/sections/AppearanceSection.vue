@@ -26,16 +26,22 @@
       </div>
     </div>
     <p class="set-note">预览里的颜色、边框、圆角都来自当前主题令牌；切主题时它跟着一起变，不需要刷新。</p>
+
+    <h2 class="set-h2">壁纸</h2>
+    <WallpaperPicker :ctx="ctx" @save="(patch) => emit('save', patch)" />
   </section>
 </template>
 
 <script setup lang="ts">
 import SettingsRow from '../SettingsRow.vue';
+import WallpaperPicker from './WallpaperPicker.vue';
 import type { SettingsContext } from '../types.ts';
 import type { ThemeMode } from '../../theme/useTheme.ts';
+import type { SettingsPatch } from '@superedu/sdk';
 
-defineProps<{ ctx: SettingsContext }>();
-const emit = defineEmits<{ theme: [mode: ThemeMode] }>();
+const props = defineProps<{ ctx: SettingsContext }>();
+const emit = defineEmits<{ theme: [mode: ThemeMode]; save: [patch: SettingsPatch] }>();
+void props;
 
 const MODES: Array<{ value: ThemeMode; label: string }> = [
   { value: 'light', label: '浅色' },

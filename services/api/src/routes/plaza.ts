@@ -4,7 +4,7 @@ import type { Router } from '../http/router.ts';
 import { asString, asStringArray, readBody, sendJson } from '../http/respond.ts';
 import { scopedOrReject } from '../http/identity.ts';
 import type { PlazaComment } from '../../../../packages/sdk/src/index.ts';
-import { find, load, me, project, save, type StoredPost } from './plaza-store.ts';
+import { find, load, me, project, save, MAX_WORK_BYTES, type StoredPost } from './plaza-store.ts';
 import { authorOf, viewerOf } from './plaza-identity.ts';
 
 export function registerPlazaRoutes(router: Router, workspaceRoot: string): void {
@@ -69,6 +69,8 @@ export function registerPlazaRoutes(router: Router, workspaceRoot: string): void
     const text = asString(body.body).trim();
     const tags = asStringArray(body.tags).map((t) => t.trim()).filter(Boolean).slice(0, 6);
     const visibility = asString(body.visibility) === 'course' ? 'course' : 'public';
+    // 作品正文：给了就算交互式作品。校验只看体积与基本形态，安全由沙箱头兜住
+    const workHtml = asString(body.workHtml).trim();
 
     if (title.length < 4) {
       sendJson(res, 400, { error: 'bad_title', message: '标题至少 4 个字，便于他人检索' });
@@ -81,6 +83,17 @@ export function registerPlazaRoutes(router: Router, workspaceRoot: string): void
     if (text.length > 8000) {
       sendJson(res, 400, { error: 'body_too_long', message: '正文超过 8000 字，请拆成多条或改用知识库文档' });
       return;
+    }
+    if (workHtml.length > 0) {
+      const bytes = Buffer.byteLength(workHtml, 'utf8');
+      if (bytes > MAX_WORK_BYTES) {
+        sendJson(res, 400, { error: 'work_too_large', message: '作品正文超过 256KB，请精简后再发布' });
+        return;
+      }
+      if (!/<[a-z!]/i.test(workHtml)) {
+        sendJson(res, 400, { error: 'bad_work', message: '作品正文看起来不是 HTML，无法沙箱预览' });
+        return;
+      }
     }
 
     const state = load(workspaceRoot);
@@ -98,6 +111,9 @@ export function registerPlazaRoutes(router: Router, workspaceRoot: string): void
       favoritedByMe: false,
       likedByMe: false,
       commentCount: 0,
+      ...(workHtml.length > 0
+        ? { work: { kind: 'html' as const, html: workHtml, bytes: Buffer.byteLength(workHtml, 'utf8') } }
+        : {}),
     };
     state.posts.unshift(post);
     save(workspaceRoot, state);

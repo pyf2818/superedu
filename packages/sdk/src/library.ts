@@ -138,6 +138,14 @@ export function cancelTaskRun(taskId: string): Promise<{ ok?: boolean; status?: 
   return api.post('/tasks/' + taskId + '/cancel');
 }
 
+/**
+ * 断点恢复：服务重启后从落盘检查点接着跑长任务。
+ * 任务号不变，产物与计划都从检查点还原，用户不用重新提一遍需求。
+ */
+export function resumeTaskRun(taskId: string): Promise<{ taskId: string; platform: string; model: string; stream: string }> {
+  return api.post('/tasks/' + encodeURIComponent(taskId) + '/resume', {});
+}
+
 export function decideTaskApproval(
   taskId: string,
   approvalId: string,

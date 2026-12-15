@@ -23,7 +23,10 @@ export interface ModelRouter {
 
 export function createModelRouter(configured: ModelProvider[] = []): ModelRouter {
   const chain = configured.filter((p) => p.available());
-  const label = (): string => chain[0]?.label ?? '未配置模型';
+  // 能力位专属模型的 provider 只有一项能力；主模型才是「当前生效模型」的代表，
+  // 所以标签优先取多能力的那个，免得界面把某个能力位的模型当成全局默认。
+  const primary = chain.find((p) => p.capabilities.length > 1) ?? chain[0];
+  const label = (): string => primary?.label ?? '未配置模型';
   const pick = (capability: Capability): ModelProvider | undefined =>
     chain.find((p) => p.capabilities.includes(capability)) ?? chain[0];
   const list = (): ProviderInfo[] =>

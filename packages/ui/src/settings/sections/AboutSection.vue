@@ -18,6 +18,9 @@
     </div>
 
     <p class="set-note">密钥、对话正文不属于诊断信息；导出或截图前请自行确认是否包含学生个人信息。</p>
+
+    <h2 class="set-h2">系统自检</h2>
+    <SelfCheck :ctx="ctx" @diagnose="emit('diagnose')" />
   </section>
 </template>
 
@@ -25,9 +28,11 @@
 import { computed } from 'vue';
 import AppTag from '../../primitives/AppTag.vue';
 import SettingsRow from '../SettingsRow.vue';
+import SelfCheck from './SelfCheck.vue';
 import type { SettingsContext } from '../types.ts';
 
 const props = defineProps<{ ctx: SettingsContext }>();
+const emit = defineEmits<{ diagnose: [] }>();
 
 const uptime = computed(() => {
   const seconds = props.ctx.health?.uptimeSeconds;

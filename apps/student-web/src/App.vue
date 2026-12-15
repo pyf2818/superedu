@@ -28,7 +28,8 @@ import {
   NotificationPopover, PartnerList, QuickSearchModal,
   type NoticeEntry, type PartnerItem, type SearchEntry,
 } from '@superedu/ui';
-import { api, sessionBadge } from '@superedu/sdk';
+import { api, fetchPrefs, sessionBadge, wallpaperCss } from '@superedu/sdk';
+import { applyWallpaper } from '@superedu/ui';
 import { brand, navGroups } from './app/navigation.ts';
 import { authReady, bindUnauthorized, loadSession, session, signOut, userLabel } from './app/auth.ts';
 import LoginView from './app/LoginView.vue';
@@ -90,6 +91,16 @@ async function syncTopState(): Promise<void> {
       .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
       .slice(0, 3);
   } catch { /* 没有赛事数据就不显示提醒 */ }
+  await syncWallpaper();
+}
+
+/** 壁纸是账号偏好：换设备登录也要一样，所以取服务端那份，不存本机 */
+async function syncWallpaper(): Promise<void> {
+  try {
+    const { prefs } = await fetchPrefs();
+    const wall = prefs.appearance?.wallpaper;
+    applyWallpaper({ css: wallpaperCss(wall), dim: wall?.dim ?? 0 });
+  } catch { /* 未登录或后端未起时保持默认底色 */ }
 }
 
 // 先绑定 401 回登录页，再拉会话：顺序反了会让首个 401 丢失

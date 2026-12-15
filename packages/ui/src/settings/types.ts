@@ -1,5 +1,5 @@
 /** 设置窗口的上下文与分区目录：各端只负责把数据装进来，窗口结构在这里定义一次 */
-import type { ModelStatus, PrefsVersionView, SessionRecord, UserPrefs } from '@superedu/sdk';
+import type { DiagReport, ModelStatus, PrefsVersionView, SessionRecord, UserPrefs } from '@superedu/sdk';
 import type { IconName } from '../icons/icon-paths.ts';
 import type { ThemeMode } from '../theme/useTheme.ts';
 
@@ -34,6 +34,12 @@ export interface SettingsContext {
   health: SettingsHealth | null;
   /** 最近一次保存/失败的结果文案，显示在底栏，不打断操作 */
   notice: string;
+  /** 能力位连通性探测结果：按能力位分开存，别把四条路由的结论混成一句 */
+  routeTestText: Record<string, string>;
+  /** 系统自检报告：还没跑过就是 null */
+  diagnostics: DiagReport | null;
+  /** 自检进行中 */
+  diagnosing: boolean;
 }
 
 export type SettingsSectionKey =

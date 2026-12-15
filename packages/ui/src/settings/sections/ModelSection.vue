@@ -74,6 +74,13 @@
       <AppButton size="sm" variant="outline" :disabled="ctx.busy" @click="emit('image-test')">测试生图连通性</AppButton>
       <span v-if="ctx.imageTestText" class="set-note">{{ ctx.imageTestText }}</span>
     </div>
+
+    <h2 class="set-h2">能力位路由</h2>
+    <CapabilityRouting
+      :ctx="ctx"
+      @save="(patch) => emit('save', patch)"
+      @route-test="(capability) => emit('route-test', capability)"
+    />
   </section>
 </template>
 
@@ -81,8 +88,9 @@
 import { computed, ref, watch } from 'vue';
 import AppButton from '../../primitives/AppButton.vue';
 import SettingsRow from '../SettingsRow.vue';
+import CapabilityRouting from './CapabilityRouting.vue';
 import type { SettingsContext } from '../types.ts';
-import type { ImageProvider, ModelProvider, SettingsPatch } from '@superedu/sdk';
+import type { ImageProvider, ModelCapability, ModelProvider, SettingsPatch } from '@superedu/sdk';
 
 const props = defineProps<{ ctx: SettingsContext }>();
 const emit = defineEmits<{
@@ -91,6 +99,7 @@ const emit = defineEmits<{
   test: [];
   'image-key': [payload: { action: 'set' | 'clear'; apiKey?: string }];
   'image-test': [];
+  'route-test': [capability: ModelCapability];
 }>();
 
 const PROVIDERS: Array<{ value: ModelProvider; label: string }> = [

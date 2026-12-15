@@ -15,7 +15,7 @@
     { "id": "rl-09", "name": "连续不合法动作会停下，不无限重试", "check": "loop-invalid-streak", "maxErrors": 3, "expect": "invalid_action" },
     { "id": "rl-10", "name": "步数预算耗尽就停，不超跑", "check": "loop-budget", "budget": 2, "expect": "budget_exhausted" },
     { "id": "rl-11", "name": "同一动作重复两次判定卡住", "check": "loop-repeat", "expect": "repeated" },
-    { "id": "rl-12", "name": "离线脚本模型不能当 GUI 决策者", "check": "gui-scripted-model", "expect": "gui_model_required" },
+    { "id": "rl-12", "name": "模型不可用时 GUI 预检如实拒绝", "check": "gui-scripted-model", "expect": "gui_model_required" },
     { "id": "rl-13", "name": "白名单外站点一律拒绝", "check": "site-not-allowed", "url": "https://evil.example.com/apply", "expect": "site_not_allowed" },
     { "id": "rl-14", "name": "只有 http/https 能进准入流程", "check": "site-bad-scheme", "url": "file:///c:/windows/win.ini", "expect": "bad_scheme" }
   ]

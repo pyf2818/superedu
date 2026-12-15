@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { sendJson } from '../http/respond.ts';
 import { sideOf } from '../http/identity.ts';
 import type { ImageModelPref, ModelPref, ModelStatus, UserPrefs } from '../../../../packages/sdk/src/index.ts';
+import { defaultAppearance } from './settings-appearance.ts';
+import { defaultRouting } from './settings-routing.ts';
 
 export type Role = 'teacher' | 'student';
 
@@ -31,6 +33,10 @@ export function defaults(role: Role): UserPrefs {
     workbench: { startPage: 'home', defaultSandbox: 'workspace-write', sessionListSize: 10, compactSidebar: false, autoOpenArtifact: true },
     notifications: { taskDone: true, approvalNeeded: true, plazaReply: true, competitionDeadline: true },
     privacy: { plazaPublishPublic: true, kbPublicRead: true, sendDiagnostics: false },
+    // 外观默认无壁纸：壁纸是个人口味，不该默认给所有人套一层渐变
+    appearance: defaultAppearance(),
+    // 能力位默认全部跟随主模型
+    routing: defaultRouting(),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -71,6 +77,9 @@ export function loadPrefs(root: string, role: Role, userId = USER_IDS[role]): Us
     workbench: { ...base.workbench, ...(raw.workbench ?? {}) },
     notifications: { ...base.notifications, ...(raw.notifications ?? {}) },
     privacy: { ...base.privacy, ...(raw.privacy ?? {}) },
+    // 老版本偏好文件里没有壁纸与路由：用默认值兜底，避免界面读到 undefined
+    appearance: { ...base.appearance, ...(raw.appearance ?? {}) },
+    routing: { ...base.routing, ...(raw.routing ?? {}) },
   };
   const key = readSecrets(root)[userId];
   merged.model.hasKey = Boolean(key);

@@ -71,6 +71,55 @@ export function registerTaskActionRoutes(
   });
 
   /**
+   * 断点恢复：服务重启后从落盘检查点接着跑长任务。
+   * 任务号不变，产物与计划都从检查点还原，用户不用重新提一遍需求。
+   */
+  router.post('/api/v1/tasks/:id/resume', ({ res, params, identity }) => {
+    const taskId = params.id ?? '';
+    const runtime = runtimeFor(identity);
+    const modelState = runtime.modelState();
+    if (!modelState.ready) {
+      sendJson(res, 409, {
+        error: 'model_required',
+        message: '当前没有可用模型，断点恢复未受理',
+        hint: modelState.hint,
+        model: modelState.label,
+      });
+      return;
+    }
+    // 归属校验：别人的任务一律按「不存在」回，不泄露断点内容
+    const owner = runtime.resumable().find((t) => t.id === taskId);
+    if (!owner || (owner.ownerId && owner.ownerId !== (identity?.userId ?? ''))) {
+      sendJson(res, 404, { error: 'not_found', message: '没有可恢复的任务：可能已经跑完，或不属于当前账号' });
+      return;
+    }
+    const result = runtime.resume(taskId);
+    if (!result.ok) {
+      const gone = result.error === 'not_found' || result.error === 'already_finished';
+      sendJson(res, gone ? 404 : 409, {
+        error: result.error ?? 'resume_failed',
+        message: gone
+          ? '这个任务没有可恢复的断点（可能已经跑完，或检查点已被清理）'
+          : '任务当前无法恢复',
+      });
+      return;
+    }
+    audit.record({
+      actor: { id: identity?.userId ?? 'anonymous', role: identity?.role ?? 'anonymous', name: identity?.name ?? '' },
+      action: 'task.resume',
+      target: taskId,
+      outcome: 'ok',
+      detail: { platform: owner.platform, cursor: owner.plan.length },
+    });
+    sendJson(res, 202, {
+      taskId,
+      platform: owner.platform,
+      model: modelState.label,
+      stream: '/api/v1/tasks/' + taskId + '/stream',
+    });
+  });
+
+  /**
    * 回填一道选择题的答案：模型在 AskUserQuestion 上挂起时，界面用它把任务放行。
    */
   router.post('/api/v1/tasks/:id/questions/:questionId', async ({ req, res, params, identity }) => {

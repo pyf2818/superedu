@@ -14,6 +14,14 @@ export interface PlazaAuthor {
   subLabel?: string;
 }
 
+/** 作品的公开信息：不含 HTML 正文（正文只在沙箱预览时按需取，避免列表接口被大文件撑爆） */
+export interface PlazaWorkInfo {
+  kind: 'html';
+  bytes: number;
+  forkedFrom?: { postId: string; title: string; authorId: string; authorName: string };
+  forkedAt?: number;
+}
+
 export interface PlazaPost {
   id: string;
   title: string;
@@ -27,6 +35,8 @@ export interface PlazaPost {
   favoriteCount: number;
   favoritedByMe: boolean;
   commentCount: number;
+  /** 交互式作品：可沙箱预览、可一键 Fork */
+  work?: PlazaWorkInfo;
 }
 
 export interface PlazaComment {
@@ -99,8 +109,34 @@ export function createPlazaPost(input: {
   body: string;
   tags: string[];
   visibility: 'public' | 'course';
+  /** 交互式作品正文：给了就作为可沙箱预览、可 Fork 的作品发布 */
+  workHtml?: string;
 }): Promise<{ post: PlazaPost }> {
   return api.post('/plaza/posts', input);
+}
+
+/** Fork 记录：把作品复制进自己的工作区产物目录后返回落点 */
+export interface PlazaForkResult {
+  forkId: string;
+  postId: string;
+  postTitle: string;
+  authorName: string;
+  artifactName: string;
+  bytes: number;
+  forkedAt: number;
+}
+
+export function forkPlazaPost(postId: string): Promise<{ fork: PlazaForkResult; note: string }> {
+  return api.post('/plaza/posts/' + encodeURIComponent(postId) + '/fork', {});
+}
+
+export function fetchPlazaForks(): Promise<{ items: PlazaForkResult[]; count: number }> {
+  return api.get('/plaza/forks');
+}
+
+/** 作品沙箱预览地址：服务端带 CSP sandbox 头下发，浏览器把它锁在无同源能力的沙箱里 */
+export function plazaWorkPreviewUrl(postId: string): string {
+  return api.url('/plaza/posts/' + encodeURIComponent(postId) + '/preview');
 }
 
 export function togglePlazaLike(postId: string): Promise<{ post: PlazaPost }> {

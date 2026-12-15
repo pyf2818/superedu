@@ -33,7 +33,8 @@ import {
   NotificationPopover, PartnerList, QuickSearchModal,
   type NoticeEntry, type PartnerItem, type SearchEntry,
 } from '@superedu/ui';
-import { sessionBadge } from '@superedu/sdk';
+import { fetchPrefs, sessionBadge, wallpaperCss } from '@superedu/sdk';
+import { applyWallpaper } from '@superedu/ui';
 import { brand, navGroups } from './app/navigation.ts';
 import { recentSessions, refreshSessions } from './app/session.ts';
 import { authReady, bindUnauthorized, loadSession, session, signOut, userLabel } from './app/auth.ts';
@@ -91,6 +92,16 @@ async function syncTopState(): Promise<void> {
     modelLabel.value = h.modelState?.ready ? (h.modelState.label || '模型已就绪').replace(/（.*$/, '') : '配置模型';
   } catch { /* noop */ }
   await refreshSessions();
+  await syncWallpaper();
+}
+
+/** 壁纸是账号偏好：换设备登录也要一样，所以取服务端那份，不存本机 */
+async function syncWallpaper(): Promise<void> {
+  try {
+    const { prefs } = await fetchPrefs();
+    const wall = prefs.appearance?.wallpaper;
+    applyWallpaper({ css: wallpaperCss(wall), dim: wall?.dim ?? 0 });
+  } catch { /* 未登录或后端未起时保持默认底色 */ }
 }
 
 bindUnauthorized();

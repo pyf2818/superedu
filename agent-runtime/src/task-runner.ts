@@ -3,7 +3,9 @@
  * 从 index.ts 拆出来是为了让装配文件保持轻——这里只管「任务怎么跑起来」。
  */
 import type { SandboxMode } from '../../packages/sdk/src/index.ts';
-import { continueTask, runTask, type LoopDeps } from './core/loop.ts';
+import { continueTask, resumeTask, runTask, type LoopDeps } from './core/loop.ts';
+import { resumable as resumableCheckpoint } from './core/resume.ts';
+import type { Checkpoint } from './core/checkpoint.ts';
 import type { RunStateStore } from './core/run-state.ts';
 import type { EventBus } from './core/events.ts';
 import type { CheckpointStore } from './core/checkpoint.ts';
@@ -37,6 +39,27 @@ export interface TaskRunner {
   submit(input: TaskInput): { taskId: string };
   /** 同一任务内继续追问：接着既有计划、历史与产物往下跑，同一条事件流 */
   continueRun(taskId: string, prompt: string): { ok: boolean; error?: string };
+  /** 从落盘检查点恢复长任务：服务重启后接着上次的游标往下跑 */
+  resumeRun(taskId: string): { ok: boolean; error?: string };
+  /** 列出可恢复的任务（检查点里还有活没干完的） */
+  resumable(): Checkpoint[];
+}
+
+/** 从检查点还原一条任务快照：重启后这条任务仍然「存在」，只是等着继续 */
+export function snapshotFromCheckpoint(taskId: string, checkpoint: Checkpoint, modelLabel: string): TaskSnapshot {
+  return {
+    id: taskId,
+    ownerId: checkpoint.input.user.id,
+    platform: checkpoint.input.platform,
+    intent: checkpoint.input.intent,
+    prompt: checkpoint.input.prompt,
+    status: 'interrupted',
+    plan: checkpoint.steps,
+    artifacts: checkpoint.artifacts ?? [],
+    revisions: [],
+    model: modelLabel,
+    updatedAt: checkpoint.updatedAt,
+  };
 }
 
 export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
@@ -148,5 +171,46 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
     return { ok: true };
   }
 
-  return { submit, continueRun };
+  /**
+   * 断点恢复：检查点里还有没跑完的步骤时，接着上次的游标往下跑。
+   * 找不到检查点就是 not_found；已经收尾的任务不恢复（没有活可干）。
+   */
+  function resumeRun(taskId: string): { ok: boolean; error?: string } {
+    if (cancelled.has(taskId)) return { ok: false, error: 'cancelled' };
+    const checkpoint = checkpoints.load(taskId);
+    if (!checkpoint) return { ok: false, error: 'not_found' };
+    if (!resumableCheckpoint(checkpoint)) return { ok: false, error: 'already_finished' };
+    // 恢复的任务必须有自己的快照：否则跑完之后这条任务会从列表里消失
+    const snapshot = tasks.get(taskId) ?? snapshotFromCheckpoint(taskId, checkpoint, router.label());
+    if (!tasks.has(taskId)) tasks.set(taskId, snapshot);
+    snapshot.status = 'running';
+    snapshot.plan = checkpoint.steps;
+    snapshot.artifacts = checkpoint.artifacts ?? [];
+    snapshot.updatedAt = Date.now();
+    const sandbox = sandboxFor(checkpoint.input.sandbox);
+    void resumeTask(depsFor(taskId, checkpoint.input, sandbox, ''), runs, checkpoint)
+      .then((outcome) => {
+        if (!snapshot) return;
+        snapshot.summary = outcome.summary;
+        snapshot.revisions = outcome.revisions;
+        snapshot.artifacts = outcome.artifacts;
+        snapshot.approval = undefined;
+      })
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        if (snapshot) {
+          snapshot.status = 'failed';
+          snapshot.summary = message;
+        }
+        events.emit(taskId, { type: 'task.failed', taskId, code: 'runtime_error', message, retriable: true });
+      });
+    return { ok: true };
+  }
+
+  /** 可恢复的任务：检查点里还有没跑完的步骤 */
+  function resumable(): Checkpoint[] {
+    return checkpoints.list().filter((cp) => resumableCheckpoint(cp));
+  }
+
+  return { submit, continueRun, resumeRun, resumable };
 }

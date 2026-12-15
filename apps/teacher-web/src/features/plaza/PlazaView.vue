@@ -19,10 +19,22 @@
           @submit="submitReport"
           @cancel="reportTarget = null"
         />
+        <WorkPreview
+          :open="Boolean(previewTarget)"
+          :title="previewTarget ? previewTarget.title : ''"
+          :subtitle="previewSubtitle"
+          :src="previewTarget ? plazaWorkPreviewUrl(previewTarget.id) : ''"
+          :busy="busy"
+          :notice="forkNotice"
+          @close="closePreview"
+          @fork="forkWork(previewTarget)"
+        />
         <p v-if="!posts.length" class="hint">没有匹配的内容。可以换个关键词，或清空筛选后再看。</p>
         <PostCard v-for="p in posts" :key="p.id" :post="p" :comments="commentsMap[p.id]" :busy="busy" :viewer-id="me.id"
+          :loading-comments="loadingComments === p.id"
           @like="act('like', p.id)" @favorite="act('favorite', p.id)" @follow="follow(p.author.id)"
           @load-comments="loadComments(p.id)" @comment="(c) => comment(p.id, c)"
+          @preview="openPreview(p)" @fork="forkWork(p)"
           @report="(id, title) => (reportTarget = { id, title })" />
       </div>
       <aside class="side">
@@ -42,11 +54,12 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
-import { AppButton, AppCard, AppPage, PostCard, PostComposer, ReportDialog } from '@superedu/ui';
+import { computed, onMounted, reactive, ref } from 'vue';
+import { AppButton, AppCard, AppPage, PostCard, PostComposer, ReportDialog, WorkPreview } from '@superedu/ui';
 import {
-  addPlazaComment, createPlazaPost, fetchPlazaPost, fetchPlazaPosts, reportPlazaContent, togglePlazaFavorite,
-  togglePlazaFollow, togglePlazaLike, type PlazaComment, type PlazaMe, type PlazaPost,
+  addPlazaComment, createPlazaPost, fetchPlazaPost, fetchPlazaPosts, forkPlazaPost, plazaWorkPreviewUrl,
+  reportPlazaContent, togglePlazaFavorite, togglePlazaFollow, togglePlazaLike,
+  type PlazaComment, type PlazaMe, type PlazaPost,
 } from '@superedu/sdk';
 
 const posts = ref<PlazaPost[]>([]);
@@ -60,6 +73,42 @@ const activeTag = ref('');
 const onlyFavorites = ref(false);
 const onlyFollowing = ref(false);
 const reportTarget = ref<{ id: string; title: string } | null>(null);
+const previewTarget = ref<PlazaPost | null>(null);
+const forkNotice = ref('');
+const loadingComments = ref('');
+
+/** 作品预览的副标题：作者与体积，让人知道自己在看谁的东西 */
+const previewSubtitle = computed(() => {
+  const target = previewTarget.value;
+  if (!target?.work) return '';
+  return target.author.name + ' · ' + Math.max(1, Math.round(target.work.bytes / 1024)) + 'KB · 沙箱运行';
+});
+
+function openPreview(post: PlazaPost): void {
+  forkNotice.value = '';
+  previewTarget.value = post;
+}
+
+function closePreview(): void {
+  previewTarget.value = null;
+  forkNotice.value = '';
+}
+
+/** 一键 Fork：作品源码复制进本人工作区产物目录，原样保留、不执行 */
+async function forkWork(target: PlazaPost | null): Promise<void> {
+  if (!target?.work) return;
+  busy.value = true;
+  try {
+    const res = await forkPlazaPost(target.id);
+    forkNotice.value = res.note;
+    message.value = '已 Fork：' + res.fork.artifactName;
+  } catch (err) {
+    forkNotice.value = 'Fork 失败：' + (err as Error).message;
+    message.value = forkNotice.value;
+  } finally {
+    busy.value = false;
+  }
+}
 
 /** 举报：登记入队，不下架；服务端返回是否命中内容安全词表，如实回显 */
 async function submitReport(reason: string): Promise<void> {
@@ -95,11 +144,11 @@ async function reload(): Promise<void> {
   }
 }
 
-async function publish(payload: { title: string; body: string; tags: string[]; visibility: 'public' | 'course' }): Promise<void> {
+async function publish(payload: { title: string; body: string; tags: string[]; visibility: 'public' | 'course'; workHtml?: string }): Promise<void> {
   busy.value = true;
   try {
     await createPlazaPost({ ...payload });
-    message.value = '已发布';
+    message.value = payload.workHtml ? '已发布交互式作品' : '已发布';
     await reload();
   } catch (err) {
     message.value = '发布失败：' + (err as Error).message;
@@ -126,8 +175,15 @@ async function follow(userId: string): Promise<void> {
 }
 
 async function loadComments(id: string): Promise<void> {
-  const detail = await fetchPlazaPost(id);
-  commentsMap[id] = detail.comments;
+  loadingComments.value = id;
+  try {
+    const detail = await fetchPlazaPost(id);
+    commentsMap[id] = detail.comments;
+  } catch (err) {
+    message.value = '评论加载失败：' + (err as Error).message;
+  } finally {
+    if (loadingComments.value === id) loadingComments.value = '';
+  }
 }
 
 async function comment(id: string, payload: { body: string; parentId?: string }): Promise<void> {

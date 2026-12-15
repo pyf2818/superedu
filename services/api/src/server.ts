@@ -60,7 +60,24 @@ const server = tls ? createHttpsServer({ key: tls.key, cert: tls.cert }, handle)
 server.keepAliveTimeout = 65_000;
 server.headersTimeout = 70_000;
 
-server.listen(port, host, () => {
+/**
+ * 监听队列：默认 511 在 500 并发下会把新连接挤掉（客户端看到 ECONNREFUSED）。
+ * 调到 4096，让高并发首波连接先排队而不是直接被拒。
+ */
+const LISTEN_BACKLOG = Number(process.env.SUPEREDU_LISTEN_BACKLOG ?? 4096);
+
+/**
+ * 监听目标：默认走双栈的 '::'。
+ * 原因：Node 17 起 localhost 优先解析成 ::1，只监听 0.0.0.0（纯 IPv4）时，
+ * 走 localhost 的客户端会直接拿到 ECONNREFUSED——压测里 500 并发有近一成连接就是这么丢的。
+ * '::' 默认不开 ipv6Only，IPv4 客户端同样能连。
+ */
+function listenTarget(): string {
+  if (host !== '0.0.0.0') return host;
+  return process.env.SUPEREDU_IPV6 === '0' ? '0.0.0.0' : '::';
+}
+
+function onListening(): void {
   const stats = app.kb.stats();
   logAccess('superedu-api', '接口', port);
   console.log('[superedu-api] 监听地址：' + (tls ? 'https://' : 'http://') + host + (host === '0.0.0.0' ? '（全网卡）' : ''));
@@ -72,4 +89,21 @@ server.listen(port, host, () => {
   console.log('[superedu-api] kb: ' + stats.bases + ' 库 / ' + stats.docs + ' 文档 / ' + stats.chunks + ' 片段');
   const practice = app.practice.stats();
   console.log('[superedu-api] practice: ' + practice.sets + ' 题目集 / ' + practice.questions + ' 题 / ' + practice.attempts + ' 次作答 / ' + practice.wrongs + ' 道未订正错题');
-});
+}
+
+/** 双栈不可用（系统关了 IPv6）就退回纯 IPv4，而不是启动失败 */
+function listenWithFallback(target: string, attempt = 0): void {
+  server.once('error', (err: NodeJS.ErrnoException) => {
+    const dualStackIssue = target === '::' && (err.code === 'EADDRNOTAVAIL' || err.code === 'EAFNOSUPPORT');
+    if (dualStackIssue && attempt === 0) {
+      console.error('[superedu-api] 本机不支持 IPv6 监听，退回 0.0.0.0（走 localhost 的 IPv6 客户端可能连不上）');
+      listenWithFallback('0.0.0.0', 1);
+      return;
+    }
+    console.error('[superedu-api] 监听失败：' + err.message);
+    process.exit(1);
+  });
+  server.listen(port, target, LISTEN_BACKLOG, onListening);
+}
+
+listenWithFallback(listenTarget());

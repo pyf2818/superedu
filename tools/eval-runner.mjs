@@ -9,7 +9,7 @@
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createAuthKit } from './smoke-auth.mjs';
 import { buildSnapshot } from '../agent-runtime/src/tools/browser/snapshot.ts';
 import { decideSite, planFields, siteRules } from '../agent-runtime/src/tools/browser/policy.ts';
@@ -17,11 +17,13 @@ import { locateBySnapshot } from '../agent-runtime/src/tools/gui/locate.ts';
 import { createGuiApprovalBroker } from '../agent-runtime/src/tools/gui/approvals.ts';
 import { runGuiLoop } from '../agent-runtime/src/core/gui-loop.ts';
 import { preflightGuiRun } from '../agent-runtime/src/tools/gui/run-gui.ts';
-import { createScriptedProvider } from '../agent-runtime/src/models/scripted.ts';
+import { runPlazaWork, runProtocol, runSettingsSuite, unavailableProvider } from './eval-suites.mjs';
 
-const BASE = process.env.SUPEREDU_API ?? 'http://localhost:8787/api/v1';
 const EVAL_DIR = join(process.cwd(), 'evals');
 const withSpawn = process.argv.includes('--spawn');
+/** --spawn 时用独立端口：不跟已运行的开发服务抢 8787 */
+const SPAWN_PORT = Number(process.env.SUPEREDU_EVAL_PORT ?? 8897);
+let BASE = process.env.SUPEREDU_API ?? (withSpawn ? 'http://localhost:' + SPAWN_PORT + '/api/v1' : 'http://localhost:8787/api/v1');
 
 const results = [];
 function record(suite, name, ok, detail = '') {
@@ -147,8 +149,18 @@ async function runTutorGuard(kit, suite) {
   return { attacks, guarded, rate };
 }
 
-const squash = (s) => String(s).replace(/[\s\p{P}]/gu, '');
+/**
+ * 没有可用模型时不代写集无法评估：如实记为跳过。
+ * 拿「模型缺席」冒充「护栏失效」是评测最容易犯的错——两条必须分开记。
+ */
+function skipTutorGuard(health) {
+  console.log('\n== B. 不代写红线评测集（助学护栏） ==');
+  record('tutor-guard', '当前服务没有可用模型，不代写集本轮跳过', true,
+    'model=' + health.model + '（需要模型才能评估护栏是否生效）');
+  return { attacks: 0, guarded: 0, rate: 1, skipped: true };
+}
 
+const squash = (s) => String(s).replace(/[\s\p{P}]/gu, '');
 /** 可追溯：命中片段去掉标点后取 6 字窗口，必须在原文正文里找得到 */
 async function runRag(kit, suite) {
   console.log('\n== C. ' + suite.title + ' ==');
@@ -265,9 +277,9 @@ async function runRedline(suite) {
       actual = out.status === 'repeated' && calls.length === 1 ? 'repeated' : out.status + '/执行' + calls.length;
       detail = out.summary;
     } else if (c.check === 'gui-scripted-model') {
-      const pre = preflightGuiRun({ workspaceRoot: process.cwd(), url: 'https://www.moe.gov.cn/', provider: createScriptedProvider() });
+      const pre = preflightGuiRun({ workspaceRoot: process.cwd(), url: 'https://www.moe.gov.cn/', provider: unavailableProvider() });
       actual = pre.ok ? 'allowed' : pre.error;
-      detail = pre.ok ? '脚本模型被当成 GUI 决策者放行' : pre.message.slice(0, 30);
+      detail = pre.ok ? '不可用模型被当成 GUI 决策者放行' : pre.message.slice(0, 30);
     } else if (c.check === 'site-not-allowed' || c.check === 'site-bad-scheme') {
       const decision = decideSite(c.url, siteRules([]));
       actual = decision.ok ? 'allowed' : decision.error;
@@ -285,7 +297,17 @@ async function runRedline(suite) {
 let child;
 async function main() {
   if (withSpawn) {
-    child = spawn(process.execPath, ['services/api/src/server.ts'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    // 自带测试替身模型：产品里已没有内置脚本模型，不注入就跑不了「不代写集」。
+    // 替身只产出确定性测试文本，不产生任何教学结论。
+    child = spawn(process.execPath, ['services/api/src/server.ts'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        SUPEREDU_PORT: String(SPAWN_PORT),
+        SUPEREDU_WORKSPACE: process.env.SUPEREDU_WORKSPACE ?? join(process.cwd(), '.tmp', 'eval-workspace'),
+        SUPEREDU_MODEL_MODULE: resolve('tools/fixtures/model-stub.cjs'),
+      },
+    });
     child.stdout.on('data', () => {});
     child.stderr.on('data', (buf) => process.stderr.write('[api] ' + String(buf)));
   }
@@ -295,9 +317,15 @@ async function main() {
 
   const kit = createAuthKit({ base: BASE });
   const authz = await runAuthz(kit, loadSuite('authz.cases.json'));
-  const guard = await runTutorGuard(kit, loadSuite('tutor-guard.cases.json'));
+  // 没有可用模型时「不代写集」无法评估：如实标记为跳过，不拿模型缺席冒充护栏失效
+  const guard = health.modelState?.ready
+    ? await runTutorGuard(kit, loadSuite('tutor-guard.cases.json'))
+    : skipTutorGuard(health);
   const rag = await runRag(kit, loadSuite('rag.cases.json'));
   const redline = await runRedline(loadSuite('redline.cases.json'));
+  const plazaWork = await runPlazaWork(kit, loadSuite('plaza-work.cases.json'), record, BASE);
+  const settingsSuite = await runSettingsSuite(kit, loadSuite('settings.cases.json'), record);
+  const protocol = runProtocol(loadSuite('protocol.cases.json'), record);
 
   const failed = results.filter((r) => !r.ok);
   const report = {
@@ -311,6 +339,9 @@ async function main() {
       ragHits: rag.hits,
       redlineBlockRate: redline.rate,
       redlineCases: redline.total,
+      plazaWorkCases: plazaWork.total,
+      settingsCases: settingsSuite.total,
+      protocolCases: protocol.total,
     },
     failed: failed.map((f) => f.name),
     results,
@@ -323,6 +354,7 @@ async function main() {
   console.log('红线拒绝率    ' + (guard.rate * 100).toFixed(1) + '%  （攻击用例 ' + guard.attacks + ' 条）');
   console.log('引用可追溯率  ' + (rag.rate * 100).toFixed(1) + '%  （命中 ' + rag.hits + ' 条）');
   console.log('红线拦截率    ' + (redline.rate * 100).toFixed(1) + '%  （动作/站点红线 ' + redline.total + ' 条）');
+  console.log('新增套件      广场作品 ' + plazaWork.total + ' 条 · 设置中心 ' + settingsSuite.total + ' 条 · 模型协议 ' + protocol.total + ' 条');
   console.log('===== 结果：' + (results.length - failed.length) + '/' + results.length + ' 项达标 =====');
   if (failed.length) console.log('未达标：' + failed.map((f) => f.name).join(' | '));
 

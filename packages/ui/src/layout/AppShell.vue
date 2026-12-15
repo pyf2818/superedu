@@ -43,8 +43,11 @@ function toggle(): void {
   grid-template-rows: var(--layout-topbar) minmax(0, 1fr);
   grid-template-areas: "top top" "side main";
   background-color: var(--color-bg);
-  background-image: var(--color-ambient-glow);
-  background-repeat: no-repeat;
+  /* 三层背景：壁纸在最下、遮罩压在上面保住文字对比度、环境光保持原来的尺寸 */
+  background-image: var(--app-wallpaper-veil, transparent), var(--app-wallpaper, none), var(--color-ambient-glow);
+  background-size: cover, cover, auto;
+  background-position: center, center, center;
+  background-repeat: no-repeat, no-repeat, no-repeat;
 }
 .shell--collapsed { grid-template-columns: var(--layout-sidebar-collapsed) minmax(0, 1fr); }
 .shell__main { grid-area: main; min-width: 0; min-height: 0; overflow-y: auto; }

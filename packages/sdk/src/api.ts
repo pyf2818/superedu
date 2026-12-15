@@ -62,6 +62,8 @@ export const api = {
     request<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined }),
   patch: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'PATCH', body: body ? JSON.stringify(body) : undefined }),
+  /** 资源地址：需要浏览器直接打开（iframe 源、下载链接）时用，不走 fetch */
+  url: (path: string) => BASE + path,
 };
 
 /** 订阅任务事件流；返回取消函数。断线续传使用 lastEventId。Cookie 由浏览器同源自动携带。 */

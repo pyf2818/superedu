@@ -13,6 +13,9 @@ const mode = ref<ThemeMode>('system');
 const resolved = ref<'light' | 'dark'>('light');
 let initialized = false;
 
+/** 最近一次应用的壁纸：主题切换时要重算遮罩颜色，所以要留着 */
+let lastWallpaper: { css: string; dim: number } = { css: '', dim: 0 };
+
 function prefersDark(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
@@ -21,6 +24,26 @@ function paint(): void {
   const isDark = mode.value === 'dark' || (mode.value === 'system' && prefersDark());
   resolved.value = isDark ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', resolved.value);
+  // 遮罩颜色跟着主题走：浅色主题用白纱、深色主题用黑纱，保证前景文字始终可读
+  paintWallpaperVeil();
+}
+
+/**
+ * 应用壁纸：只写两个 CSS 变量，具体渲染交给样式表。
+ * 不直接操作 DOM 结构，也不允许任意 CSS 字符串进来——这里只接受已经过白名单校验的结果。
+ */
+export function applyWallpaper(input: { css: string; dim: number }): void {
+  lastWallpaper = { css: input.css || '', dim: Math.max(0, Math.min(100, Math.round(input.dim || 0))) };
+  paintWallpaperVeil();
+}
+
+function paintWallpaperVeil(): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.style.setProperty('--app-wallpaper', lastWallpaper.css || 'none');
+  const alpha = lastWallpaper.dim / 100;
+  const rgb = resolved.value === 'dark' ? '8, 11, 18' : '255, 255, 255';
+  root.style.setProperty('--app-wallpaper-veil', alpha > 0 ? 'rgba(' + rgb + ', ' + alpha + ')' : 'transparent');
 }
 
 function setMode(next: ThemeMode): void {
@@ -44,6 +67,5 @@ export function initTheme(): void {
 export function useTheme() {
   return { mode: readonly(mode), resolved: readonly(resolved), setMode };
 }
-
 /** 供 index.html <head> 直接内联使用，保证首帧不闪白 */
 export const themeBootSnippet = 'see index.html inline script';

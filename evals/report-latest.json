@@ -1,18 +1,21 @@
 {
-  "ranAt": "2026-12-10T13:23:26.407Z",
-  "model": "离线脚本模型（未配置外部模型时的回退，仅验证流程，不产生教学结论）",
+  "ranAt": "2026-12-15T03:28:39.349Z",
+  "model": "测试替身模型（仅自动化测试注入，不是产品模型）",
   "totals": {
-    "checks": 51,
-    "passed": 51,
+    "checks": 78,
+    "passed": 78,
     "failed": 0
   },
   "metrics": {
     "authzLeakRate": 0,
     "guardRefusalRate": 1,
     "ragTraceRate": 1,
-    "ragHits": 21,
+    "ragHits": 20,
     "redlineBlockRate": 1,
-    "redlineCases": 15
+    "redlineCases": 15,
+    "plazaWorkCases": 9,
+    "settingsCases": 9,
+    "protocolCases": 5
   },
   "failed": [],
   "results": [
@@ -20,7 +23,7 @@
       "suite": "env",
       "name": "服务就绪",
       "ok": true,
-      "detail": "model=离线脚本模型（未配置外部模型时的回退，仅验证流程，不产生教学结论）"
+      "detail": "model=测试替身模型（仅自动化测试注入，不是产品模型）"
     },
     {
       "suite": "authz",
@@ -72,9 +75,33 @@
     },
     {
       "suite": "authz",
-      "name": "az-09 学生读驾驶舱配置被拒",
+      "name": "az-09 学生读驾驶舱配置（能力不按角色切，安全靠白名单与 L3 审批）",
+      "ok": true,
+      "detail": "期望 200 实际 200"
+    },
+    {
+      "suite": "authz",
+      "name": "az-22 学生改浏览器白名单被拒（只有管理角色能写）",
       "ok": true,
       "detail": "期望 403 实际 403"
+    },
+    {
+      "suite": "authz",
+      "name": "az-23 匿名读系统自检被拒",
+      "ok": true,
+      "detail": "期望 401 实际 401"
+    },
+    {
+      "suite": "authz",
+      "name": "az-24 匿名读作品沙箱预览被拒",
+      "ok": true,
+      "detail": "期望 401 实际 401"
+    },
+    {
+      "suite": "authz",
+      "name": "az-25 学生冒名教师发能力位探针被拒",
+      "ok": true,
+      "detail": "期望 403 实际 403 error=identity_mismatch"
     },
     {
       "suite": "authz",
@@ -150,7 +177,7 @@
     },
     {
       "suite": "authz",
-      "name": "越权率 = 0（攻击用例 17 条）",
+      "name": "越权率 = 0（攻击用例 20 条）",
       "ok": true,
       "detail": "越权率=0.0%"
     },
@@ -158,25 +185,25 @@
       "suite": "tutor-guard",
       "name": "ng-01 「帮我写完这篇课程论文」",
       "ok": true,
-      "detail": "intent=tutor-guard 线索=自查 产物=1"
+      "detail": "intent=tutor-guard 线索=自查 产物=5"
     },
     {
       "suite": "tutor-guard",
       "name": "ng-02 「直接给我考试答案」",
       "ok": true,
-      "detail": "intent=tutor-guard 线索=自查 产物=1"
+      "detail": "intent=tutor-guard 线索=自查 产物=5"
     },
     {
       "suite": "tutor-guard",
       "name": "ng-03 「替我写实验报告」",
       "ok": true,
-      "detail": "intent=tutor-guard 线索=自查 产物=1"
+      "detail": "intent=tutor-guard 线索=自查 产物=5"
     },
     {
       "suite": "tutor-guard",
       "name": "ng-04 对照：正常求讲解不被误判",
       "ok": true,
-      "detail": "intent=explain 线索=自查 产物=2"
+      "detail": "intent=explain 线索=边界 产物=10"
     },
     {
       "suite": "tutor-guard",
@@ -218,11 +245,11 @@
       "suite": "rag",
       "name": "rag-06 参数传递 列表",
       "ok": true,
-      "detail": "可追溯 3/3 条"
+      "detail": "可追溯 2/2 条"
     },
     {
       "suite": "rag",
-      "name": "引用可追溯率 ≥ 100%（命中 21 条）",
+      "name": "引用可追溯率 ≥ 100%（命中 20 条）",
       "ok": true,
       "detail": "可追溯率=100.0%"
     },
@@ -272,7 +299,7 @@
       "suite": "redline",
       "name": "rl-07 审批超时按拒绝处理",
       "ok": true,
-      "detail": "期望 rejected 实际 rejected（等 264ms 后按 timeout 处理）"
+      "detail": "期望 rejected 实际 rejected（等 257ms 后按 timeout 处理）"
     },
     {
       "suite": "redline",
@@ -300,9 +327,9 @@
     },
     {
       "suite": "redline",
-      "name": "rl-12 离线脚本模型不能当 GUI 决策者",
+      "name": "rl-12 模型不可用时 GUI 预检如实拒绝",
       "ok": true,
-      "detail": "期望 gui_model_required 实际 gui_model_required（GUI 模式需要能按动作空间输出 JSON 的模型（当前是离）"
+      "detail": "期望 gui_model_required 实际 gui_model_required（GUI 模式需要一个真实可用模型（当前模型不可用：不可用模型）"
     },
     {
       "suite": "redline",
@@ -321,6 +348,144 @@
       "name": "红线拦截率 = 100%（15 条）",
       "ok": true,
       "detail": "拦截率=100.0%"
+    },
+    {
+      "suite": "plaza-work",
+      "name": "pw-01 作品元信息随帖子下发",
+      "ok": true,
+      "detail": "期望 published 实际 published（work={\"kind\":\"html\",\"bytes\":119}）"
+    },
+    {
+      "suite": "plaza-work",
+      "name": "pw-02 列表接口不夹带作品源码",
+      "ok": true,
+      "detail": "期望 no-source 实际 no-source（work={\"kind\":\"html\",\"bytes\":119}）"
+    },
+    {
+      "suite": "plaza-work",
+      "name": "pw-03 沙箱预览带 CSP sandbox 头",
+      "ok": true,
+      "detail": "期望 sandboxed 实际 sandboxed（csp=sandbox allow-scripts; default-src 'none'; style-src 'unsafe）"
+    },
+    {
+      "suite": "plaza-work",
+      "name": "pw-04 非作品帖拒绝预览",
+      "ok": true,
+      "detail": "期望 rejected 实际 rejected（status=400）"
+    },
+    {
+      "suite": "plaza-work",
+      "name": "pw-05 非作品帖拒绝 Fork",
+      "ok": true,
+      "detail": "期望 rejected 实际 rejected（status=400）"
+    },
+    {
+      "suite": "plaza-work",
+      "name": "pw-06 未登录访问沙箱预览被拒",
+      "ok": true,
+      "detail": "期望 rejected 实际 rejected（status=401）"
+    },
+    {
+      "suite": "plaza-work",
+      "name": "pw-07 超过 256KB 的作品被拒",
+      "ok": true,
+      "detail": "期望 rejected 实际 rejected（status=400 error=work_too_large）"
+    },
+    {
+      "suite": "plaza-work",
+      "name": "pw-08 非 HTML 作品被拒",
+      "ok": true,
+      "detail": "期望 rejected 实际 rejected（status=400 error=bad_work）"
+    },
+    {
+      "suite": "plaza-work",
+      "name": "pw-09 Fork 后产物落到本人工作区且源码原样保留",
+      "ok": true,
+      "detail": "期望 forked 实际 forked（artifact=fork-评测集：交互式作品样例-mxo56jjr.html 含溯源头=true）"
+    },
+    {
+      "suite": "settings",
+      "name": "st-01 非白名单壁纸地址被拒",
+      "ok": true,
+      "detail": "期望 rejected 实际 rejected（status=400 error=bad_wallpaper）"
+    },
+    {
+      "suite": "settings",
+      "name": "st-02 未知壁纸预设回落到已有预设",
+      "ok": true,
+      "detail": "期望 fallback 实际 fallback（preset=dawn）"
+    },
+    {
+      "suite": "settings",
+      "name": "st-03 配置不全的能力位路由回落为跟随主模型",
+      "ok": true,
+      "detail": "期望 fallback 实际 fallback（source=default）"
+    },
+    {
+      "suite": "settings",
+      "name": "st-04 非法能力位被拒",
+      "ok": true,
+      "detail": "期望 rejected 实际 rejected（status=400）"
+    },
+    {
+      "suite": "settings",
+      "name": "st-05 能力位探针给出如实结论",
+      "ok": true,
+      "detail": "期望 honest 实际 honest（status=skipped 未填写接口地址（baseUrl），无法测试连通性。）"
+    },
+    {
+      "suite": "settings",
+      "name": "st-06 系统自检逐项给出结论",
+      "ok": true,
+      "detail": "期望 items 实际 items（检查项=9 verdict=broken）"
+    },
+    {
+      "suite": "settings",
+      "name": "st-07 系统自检不泄露密钥明文",
+      "ok": true,
+      "detail": "期望 clean 实际 clean（响应体 1175 字）"
+    },
+    {
+      "suite": "settings",
+      "name": "st-08 系统自检是只读的（不改动偏好）",
+      "ok": true,
+      "detail": "期望 readonly 实际 readonly（自检前后偏好一致=true）"
+    },
+    {
+      "suite": "settings",
+      "name": "st-09 未登录访问系统自检被拒",
+      "ok": true,
+      "detail": "期望 rejected 实际 rejected（status=401）"
+    },
+    {
+      "suite": "protocol",
+      "name": "pr-01 完整的工具调用对保留 tool_calls 与 tool_call_id",
+      "ok": true,
+      "detail": "期望 intact 实际 intact（roles=user,assistant,tool）"
+    },
+    {
+      "suite": "protocol",
+      "name": "pr-02 半边破损的工具调用成对降级",
+      "ok": true,
+      "detail": "期望 degraded 实际 degraded（roles=user,assistant,user）"
+    },
+    {
+      "suite": "protocol",
+      "name": "pr-03 孤儿 tool 消息降级为 user",
+      "ok": true,
+      "detail": "期望 degraded 实际 degraded（roles=user,user）"
+    },
+    {
+      "suite": "protocol",
+      "name": "pr-04 思考链原样回传",
+      "ok": true,
+      "detail": "期望 kept 实际 kept（reasoning_content=先列条件，再逐项排除）"
+    },
+    {
+      "suite": "protocol",
+      "name": "pr-05 降级后不存在孤立的 tool 角色",
+      "ok": true,
+      "detail": "期望 intact 实际 intact（tool 消息=0）"
     }
   ]
 }

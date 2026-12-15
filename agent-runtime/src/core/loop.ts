@@ -1,20 +1,21 @@
-/** 统一 Agent Harness 主循环：模型规划 → 领域核心工具收敛 + 隔离子智能体 → 原生 tool_calls → Hooks 验真 → 五层压缩 */
+/** 统一 Agent Harness 主循环：模型规划 → 领域核心工具收敛 + 隔离子智能体 → 原生 tool_calls → Hooks 验真 → 五层压缩
+ *
+ * 本文件只管编排：规划、续跑、恢复。
+ * 步骤怎么执行、产物怎么验真、检查点怎么落盘，都在 core/execute.ts。
+ */
 import type { AgentEvent, ArtifactRef, TaskStatus } from '../../../packages/sdk/src/index.ts';
 import { planWithModel } from './planner-model.ts';
-import { runStopHook } from './hooks.ts';
-import { capabilityFor, runStepTurns, verifyProduced } from './loop-step.ts';
 import type { Checkpoint, CheckpointStore } from './checkpoint.ts';
 import type { EventBus } from './events.ts';
 import type { ApprovalGate } from '../policy/approval.ts';
 import type { Sandbox } from '../policy/sandbox.ts';
 import type { ToolRegistry } from '../tools/registry.ts';
 import type { ModelRouter } from '../models/router.ts';
-import type { ModelMessage } from '../models/provider.ts';
 import { AgentModelError } from '../models/errors.ts';
 import type { RuntimePlanStep, TaskInput } from './types.ts';
-import { newRunState, type RunState, type RunStateStore } from './run-state.ts';
-export type { RunState, RunStateStore } from './run-state.ts';
-import { assignmentOf, dispatchTeam, teamView, teamWanted } from './subagents.ts';
+import { newRunState, type RunStateStore } from './run-state.ts';
+import { executeSteps, finalize, resumeTask } from './execute.ts';
+import { dispatchTeam, teamView, teamWanted } from './subagents.ts';
 
 export interface LoopDeps {
   taskId: string;
@@ -31,92 +32,6 @@ export interface LoopDeps {
 }
 
 export interface LoopOutcome { status: TaskStatus; artifacts: ArtifactRef[]; summary: string; revisions: string[] }
-
-const TOKEN_LIMIT = 400_000;
-
-/** 执行计划里的步骤：从 cursor 开始，逐步推进并落检查点；中途失败/取消立即收口 */
-async function executeSteps(deps: LoopDeps, state: RunState): Promise<LoopOutcome | null> {
-  const { taskId, input, events } = deps;
-  const { steps, artifacts, produced, toolCtx, breaker, team, parentHistory } = state;
-  const emit = (event: AgentEvent): void => { events.emit(taskId, event); };
-  const failed = (err: AgentModelError): LoopOutcome => {
-    emit({ type: 'task.failed', taskId, code: err.code, message: err.message, retriable: err.retriable });
-    deps.onStatus('failed', artifacts);
-    return { status: 'failed', artifacts, summary: err.hint ? err.message + '｜' + err.hint : err.message, revisions: [] };
-  };
-  const total = steps.length;
-
-  for (let i = state.cursor; i < total; i += 1) {
-    if (deps.isCancelled()) {
-      const message = '用户已取消任务';
-      emit({ type: 'task.failed', taskId, code: 'cancelled', message, retriable: true });
-      deps.onStatus('cancelled', artifacts);
-      return { status: 'cancelled', artifacts, summary: message, revisions: [] };
-    }
-    const step = steps[i];
-    if (!step) continue;
-    step.status = 'doing';
-    emit({ type: 'plan.updated', taskId, steps });
-    emit({ type: 'thinking.hint', taskId, stage: step.title });
-    deps.checkpoints.save({ taskId, status: 'running', input, steps, cursor: i, artifacts: artifacts.map((a) => a.id), updatedAt: Date.now() });
-
-    const member = assignmentOf(team, step.id);
-    const stepArtifacts: string[] = [];
-    if (member) {
-      emit({ type: 'subagent.start', taskId, agentId: member.agentId, agentName: member.agentName, role: member.role, stepId: step.id, stepTitle: step.title, tools: member.tools });
-    }
-    const capability = member ? member.capability : capabilityFor(step.kind);
-    const provider = deps.router.pick(capability);
-    if (!provider) {
-      return failed(new AgentModelError('model_required', '任务进行到第 ' + (i + 1) + ' 步时已无可用模型', '检查模型配置与模型服务状态后重试', true));
-    }
-
-    const stepHistory: ModelMessage[] = member
-      ? parentHistory.filter((m) => m.role !== 'tool').slice(-4)
-      : parentHistory;
-
-    const outcome = await runStepTurns({
-      taskId, input, tools: deps.tools, gate: deps.gate, memory: deps.memory,
-      step, stepIndex: i, provider, capability, member,
-      history: stepHistory, toolCtx, artifacts, produced, stepArtifacts, breaker, emit,
-    });
-    state.tokens += outcome.tokens;
-    if (state.tokens > TOKEN_LIMIT) emit({ type: 'budget.warning', taskId, used: state.tokens, limit: TOKEN_LIMIT });
-    if (outcome.error) return failed(outcome.error);
-
-    if (member) {
-      const digest = stepArtifacts.length ? '交付产物：' + stepArtifacts.join('、') : '完成步骤：' + step.title;
-      parentHistory.push({ role: 'assistant', content: '[' + member.agentName + '] ' + digest });
-      emit({
-        type: 'subagent.done', taskId, agentId: member.agentId, agentName: member.agentName,
-        stepId: step.id, status: 'ok', digest, artifacts: stepArtifacts,
-      });
-    }
-    step.status = 'done';
-    emit({ type: 'plan.updated', taskId, steps });
-    deps.checkpoints.save({ taskId, status: 'running', input, steps, cursor: i + 1, artifacts: artifacts.map((a) => a.id), updatedAt: Date.now() });
-  }
-  state.cursor = total;
-  return null;
-}
-
-/** 收尾：产物验真 + Stop 门禁 + 落检查点 */
-function finalize(deps: LoopDeps, state: RunState): LoopOutcome {
-  const { taskId, input, events } = deps;
-  const { artifacts, produced, steps, team } = state;
-  const emit = (event: AgentEvent): void => { events.emit(taskId, event); };
-  const revisions = verifyProduced(produced, taskId, emit);
-  const stopVerdict = runStopHook(artifacts);
-  const status: TaskStatus = !stopVerdict.ok || revisions.length ? 'needs_revision' : 'completed';
-  const teamNote = team.length ? '｜' + teamView(team).length + ' 个子智能体协作（' + teamView(team).map((m) => m.agentName).join('、') + '）' : '';
-  const summary = artifacts.length
-    ? '已完成 ' + artifacts.length + ' 个产物：' + artifacts.map((a) => a.title).join('、') + (revisions.length ? '（' + revisions.length + ' 项待修订）' : '') + teamNote
-    : '已完成任务分析与回答' + teamNote;
-  emit({ type: 'task.completed', taskId, summary, artifacts });
-  deps.onStatus(status, artifacts);
-  deps.checkpoints.save({ taskId, status, input, steps, cursor: state.cursor, artifacts: artifacts.map((a) => a.id), updatedAt: Date.now() });
-  return { status, artifacts, summary, revisions };
-}
 
 export async function runTask(deps: LoopDeps, runs: RunStateStore): Promise<LoopOutcome> {
   const { taskId, input, events } = deps;
@@ -136,7 +51,7 @@ export async function runTask(deps: LoopDeps, runs: RunStateStore): Promise<Loop
     const error = err instanceof AgentModelError ? err : new AgentModelError('model_error', err instanceof Error ? err.message : String(err), '', true);
     emit({ type: 'task.failed', taskId, code: error.code, message: error.message, retriable: error.retriable });
     deps.onStatus('failed', []);
-    return { status: 'failed', artifacts: [], summary: error.hint ? error.message + '｜' + error.hint : error.message, revisions: [] };
+    return { status: 'failed', artifacts: [], summary: error.message, revisions: [] };
   }
   emit({ type: 'task.started', taskId, platform: input.platform, plan: steps });
 
@@ -214,7 +129,7 @@ export async function continueTask(deps: LoopDeps, runs: RunStateStore, prompt: 
     const error = err instanceof AgentModelError ? err : new AgentModelError('model_error', err instanceof Error ? err.message : String(err), '', true);
     emit({ type: 'task.failed', taskId, code: error.code, message: error.message, retriable: error.retriable });
     deps.onStatus('failed', state.artifacts);
-    return { status: 'failed', artifacts: state.artifacts, summary: error.hint ? error.message + '｜' + error.hint : error.message, revisions: [] };
+    return { status: 'failed', artifacts: state.artifacts, summary: error.message, revisions: [] };
   }
 
   // 新步骤接在旧计划后面：计划视图里能看到「这一轮又被规划成了哪几步」
@@ -231,3 +146,5 @@ export async function continueTask(deps: LoopDeps, runs: RunStateStore, prompt: 
   if (aborted) return aborted;
   return finalize(deps, state);
 }
+
+export { resumeTask };

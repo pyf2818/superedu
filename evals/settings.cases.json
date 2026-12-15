@@ -1,0 +1,16 @@
+{
+  "suite": "settings",
+  "title": "设置中心评测集（壁纸白名单 / 能力位路由 / 系统自检）",
+  "note": "设置是「能改全局行为的入口」，所以三条口径：非法值必须被拒而不是静默收敛到默认值；能力位路由配置不全必须回落成跟随主模型（不能把能力位打成空的）；系统自检必须只读且不泄露密钥。",
+  "cases": [
+    { "id": "st-01", "name": "非白名单壁纸地址被拒", "check": "wallpaper-reject", "expect": "rejected" },
+    { "id": "st-02", "name": "未知壁纸预设回落到已有预设", "check": "wallpaper-preset-fallback", "expect": "fallback" },
+    { "id": "st-03", "name": "配置不全的能力位路由回落为跟随主模型", "check": "routing-fallback", "expect": "fallback" },
+    { "id": "st-04", "name": "非法能力位被拒", "check": "route-bad-capability", "expect": "rejected" },
+    { "id": "st-05", "name": "能力位探针给出如实结论", "check": "route-probe", "expect": "honest" },
+    { "id": "st-06", "name": "系统自检逐项给出结论", "check": "diagnose-items", "expect": "items" },
+    { "id": "st-07", "name": "系统自检不泄露密钥明文", "check": "diagnose-no-secret", "expect": "clean" },
+    { "id": "st-08", "name": "系统自检是只读的（不改动偏好）", "check": "diagnose-readonly", "expect": "readonly" },
+    { "id": "st-09", "name": "未登录访问系统自检被拒", "check": "diagnose-anon", "expect": "rejected" }
+  ]
+}

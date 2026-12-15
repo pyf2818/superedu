@@ -58,7 +58,7 @@ import PrivacySection from './sections/PrivacySection.vue';
 import AccountSection from './sections/AccountSection.vue';
 import HistorySection from './sections/HistorySection.vue';
 import AboutSection from './sections/AboutSection.vue';
-import type { SettingsPatch } from '@superedu/sdk';
+import type { ModelCapability, SettingsPatch } from '@superedu/sdk';
 import type { ThemeMode } from '../theme/useTheme.ts';
 
 const props = defineProps<{ ctx: SettingsContext; initial?: SettingsSectionKey }>();
@@ -74,6 +74,10 @@ const emit = defineEmits<{
   'sign-out': [];
   close: [];
   'open-window': [];
+  /** 测某个能力位实际会走的模型 */
+  'route-test': [capability: ModelCapability];
+  /** 跑一次系统自检 */
+  diagnose: [];
 }>();
 
 const VIEWS = {
@@ -104,6 +108,8 @@ const relay = {
   rollback: (version: number) => emit('rollback', version),
   'logout-all': () => emit('logout-all'),
   'sign-out': () => emit('sign-out'),
+  'route-test': (capability: ModelCapability) => emit('route-test', capability),
+  diagnose: () => emit('diagnose'),
 };
 
 /** Esc 关闭：监听在窗口上，用户不用先点一下页面里某个元素才能退出 */

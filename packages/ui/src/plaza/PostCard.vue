@@ -17,15 +17,25 @@
     <div v-if="post.tags.length" class="tags">
       <AppTag v-for="t in post.tags" :key="t" tone="neutral">{{ t }}</AppTag>
     </div>
+    <div v-if="post.work" class="work">
+      <AppTag tone="neutral">交互式作品 · {{ Math.max(1, Math.round(post.work.bytes / 1024)) }}KB</AppTag>
+      <span v-if="post.work.forkedFrom" class="work__origin">Fork 自 {{ post.work.forkedFrom.authorName }} 的《{{ post.work.forkedFrom.title }}》</span>
+    </div>
 
     <div class="acts">
+      <AppButton v-if="post.work" size="sm" variant="primary" :disabled="busy" @click="emit('preview')">
+        沙箱预览
+      </AppButton>
+      <AppButton v-if="post.work" size="sm" variant="outline" :disabled="busy" @click="emit('fork')">
+        Fork 到工作台
+      </AppButton>
       <AppButton size="sm" :variant="post.likedByMe ? 'primary' : 'outline'" :disabled="busy" @click="emit('like')">
         点赞 {{ post.likeCount }}
       </AppButton>
       <AppButton size="sm" :variant="post.favoritedByMe ? 'primary' : 'outline'" :disabled="busy" @click="emit('favorite')">
         {{ post.favoritedByMe ? '已收藏' : '收藏' }}
       </AppButton>
-      <AppButton size="sm" variant="ghost" :disabled="busy" @click="emit('toggleComments')">
+      <AppButton size="sm" variant="ghost" :disabled="busy" @click="toggleComments">
         评论 {{ post.commentCount }}
       </AppButton>
       <AppButton
@@ -58,6 +68,7 @@
         <AppButton v-if="replyTo" size="sm" variant="ghost" @click="replyTo = ''">取消回复</AppButton>
       </div>
     </div>
+    <p v-if="commentsOpen && loadingComments" class="cempty">正在加载评论…</p>
   </AppCard>
 </template>
 
@@ -74,6 +85,8 @@ const props = defineProps<{
   commentsOpen?: boolean;
   following?: boolean;
   busy?: boolean;
+  /** 评论是否正在加载：拉取还没回来时先说「正在加载」，不假装已经加载完 */
+  loadingComments?: boolean;
   /** 当前登录用户 id：用于隐藏「举报自己」入口（服务端也会拒） */
   viewerId?: string;
 }>();
@@ -82,15 +95,30 @@ const emit = defineEmits<{
   like: [];
   favorite: [];
   follow: [authorId: string];
-  toggleComments: [];
+  /** 展开评论区并向父级要一次评论数据 */
+  loadComments: [];
   comment: [payload: { body: string; parentId?: string }];
   report: [postId: string, title: string];
+  /** 打开作品的沙箱预览 */
+  preview: [];
+  /** 一键把作品复制进自己的工作区 */
+  fork: [];
 }>();
 
 const isMine = computed(() => Boolean(props.viewerId) && props.viewerId === props.post.author.id);
 
 const draft = ref('');
 const replyTo = ref('');
+const opened = ref(false);
+
+/** 展开状态：父级显式给了 commentsOpen 就听父级的，否则自己管 */
+const commentsOpen = computed(() => props.commentsOpen ?? opened.value);
+
+function toggleComments(): void {
+  const next = !commentsOpen.value;
+  opened.value = next;
+  if (next) emit('loadComments');
+}
 
 function send(): void {
   const text = draft.value.trim();
@@ -113,6 +141,8 @@ const list = computed(() => props.comments ?? []);
 .title { margin: var(--space-2) 0; font-size: var(--font-size-md); }
 .body { margin: 0 0 var(--space-2); font-size: var(--font-size-sm); color: var(--color-text-secondary); white-space: pre-wrap; }
 .tags { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+.work { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin: 0 0 var(--space-2); }
+.work__origin { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .acts { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
 .comments { margin-top: var(--space-3); border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
 .clist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }

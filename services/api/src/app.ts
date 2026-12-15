@@ -36,11 +36,12 @@ import { initialPracticeState, mergeSeedContent } from './practice/seeds.ts';
 import { createPracticeService, type PracticeService } from './practice/service.ts';
 import { createPracticeStore } from './practice/store.ts';
 import { registerPlazaRoutes } from './routes/plaza.ts';
+import { registerPlazaWorkRoutes } from './routes/plaza-work.ts';
 import { registerPlazaReportRoutes } from './routes/plaza-reports.ts';
 import { applyModeration } from './routes/plaza-store.ts';
 import { registerSettingsRoutes } from './routes/settings.ts';
 import { registerSettingsVersionRoutes } from './routes/settings-history.ts';
-import { loadSavedModelEnv, savedProfileApplied } from './model-profile.ts';
+import { loadSavedModelEnv, loadSavedRouting, savedProfileApplied } from './model-profile.ts';
 import { registerMetaRoutes } from './routes/meta.ts';
 import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerTaskActionRoutes } from './routes/task-actions.ts';
@@ -80,8 +81,10 @@ export function createApp(opts: AppOptions): App {
   bindKnowledgeSource(kb);
   const savedModelEnv = loadSavedModelEnv(opts.workspaceRoot);
   // 模型只从环境/注入来：没有就如实没有，运行时会把「未配模型」原样告知调用方
-  const modelEnv = { ...savedModelEnv, ...(opts.env ?? process.env) };
-  const providers = providersFromEnv(modelEnv);
+  const env = opts.env ?? process.env;
+  const modelEnv = { ...savedModelEnv, ...env };
+  // 能力位路由：设置里单独配了模型的能力位会被装配成专属 provider
+  const providers = providersFromEnv(modelEnv, loadSavedRouting(opts.workspaceRoot));
   const runtime = createRuntime({ workspaceRoot: opts.workspaceRoot, env: modelEnv, providers });
   // 认证先行：路由层用它把「谁在调用」定死在会话上，后续所有权限判定都只认这个身份
   const authStore = createAuthStore(join(opts.dataDir, 'auth.json'));
@@ -130,7 +133,7 @@ export function createApp(opts: AppOptions): App {
   registerMetaRoutes(router, runtime, kb, rootFor);
   registerCurriculumRoutes(router, curriculum, audit);
   registerAuthRoutes(router, auth, audit, {
-    env: opts.env ?? process.env,
+    env,
     // 游客登出：立刻销毁试用沙箱，避免「退出后产物还在磁盘上」；同时清掉其会话（只在内存里）
     onGuestEnd: (trialId) => {
       trials.dispose(trialId);
@@ -179,8 +182,9 @@ export function createApp(opts: AppOptions): App {
   registerCompetitionRoutes(router, opts.workspaceRoot);
   registerCompetitionWatchRoutes(router, opts.workspaceRoot, competitionWatch);
   registerPlazaRoutes(router, opts.workspaceRoot);
+  registerPlazaWorkRoutes(router, opts.workspaceRoot, rootFor);
   registerPlazaReportRoutes(router, opts.workspaceRoot, safety);
-  registerSettingsRoutes(router, opts.workspaceRoot, () => runtime.modelState().label, () => savedProfileApplied(opts.workspaceRoot, opts.env ?? {}), audit);
+  registerSettingsRoutes(router, opts.workspaceRoot, () => runtime.modelState().label, () => savedProfileApplied(opts.workspaceRoot, opts.env ?? {}), audit, runtime, env);
   registerSettingsVersionRoutes(router, opts.workspaceRoot, audit);
   registerGovernanceRoutes(router, audit, opts.workspaceRoot);
   registerCockpitRoutes(router, runtime, audit, opts.workspaceRoot);

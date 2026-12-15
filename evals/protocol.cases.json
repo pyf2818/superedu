@@ -1,0 +1,12 @@
+{
+  "suite": "protocol",
+  "title": "模型协议与状态不变量评测集",
+  "note": "确定性断言：不依赖模型与网络，直接打序列化层。要证明的是：破损的工具调用对一定成对降级（不会半边留下）、思考链一定原样回传、降级后不存在孤立的 tool 角色。",
+  "cases": [
+    { "id": "pr-01", "name": "完整的工具调用对保留 tool_calls 与 tool_call_id", "check": "tool-pair-intact", "expect": "intact" },
+    { "id": "pr-02", "name": "半边破损的工具调用成对降级", "check": "tool-pair-broken", "expect": "degraded" },
+    { "id": "pr-03", "name": "孤儿 tool 消息降级为 user", "check": "orphan-tool", "expect": "degraded" },
+    { "id": "pr-04", "name": "思考链原样回传", "check": "reasoning-roundtrip", "expect": "kept" },
+    { "id": "pr-05", "name": "降级后不存在孤立的 tool 角色", "check": "no-orphan-role", "expect": "intact" }
+  ]
+}

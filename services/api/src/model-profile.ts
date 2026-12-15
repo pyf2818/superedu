@@ -1,6 +1,9 @@
 /** 启动期模型配置：把工作区保存的模型档案注入运行时环境（环境变量优先） */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { defaultRouting, routingProfiles } from './routes/settings-routing.ts';
+import type { CapabilityRouting } from '../../../packages/sdk/src/index.ts';
+import type { ProviderProfile } from './routes/settings-routing.ts';
 
 interface SavedModelProfile {
   provider?: string;
@@ -52,4 +55,16 @@ export function savedProfileApplied(workspaceRoot: string, env: Record<string, s
   const saved = loadSavedModelEnv(workspaceRoot);
   const active = env.SUPEREDU_MODEL_BASE_URL ?? '';
   return Boolean(active) && active === saved.SUPEREDU_MODEL_BASE_URL;
+}
+
+/**
+ * 能力位路由：读工作区里保存的路由配置，抽出配置完整的专属模型。
+ * 读不到或字段不全就当没有——半成品路由不该在启动时变成一个连不上的 provider。
+ */
+export function loadSavedRouting(workspaceRoot: string): ProviderProfile[] {
+  const dir = join(workspaceRoot, '.data', 'prefs');
+  const teacher = readJson<{ routing?: CapabilityRouting }>(join(dir, 'u-teacher-001.json'));
+  const student = readJson<{ routing?: CapabilityRouting }>(join(dir, 'u-student-001.json'));
+  const routing = teacher?.routing ?? student?.routing ?? defaultRouting();
+  return routingProfiles({ ...defaultRouting(), ...routing });
 }

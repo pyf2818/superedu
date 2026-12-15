@@ -6,6 +6,11 @@ html, body, #app { height: 100%; }
 body {
   margin: 0;
   background: var(--color-bg);
+  /* 壁纸铺在页面底色上：登录页等没有外壳的页面也能看到 */
+  background-image: var(--app-wallpaper-veil, transparent), var(--app-wallpaper, none);
+  background-size: cover, cover;
+  background-position: center, center;
+  background-repeat: no-repeat, no-repeat;
   color: var(--color-text-primary);
   font-family: -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   font-size: var(--font-size-base);

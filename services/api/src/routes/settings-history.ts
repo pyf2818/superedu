@@ -86,6 +86,13 @@ export function diffPrefs(before: UserPrefs, after: UserPrefs): string[] {
   if (JSON.stringify(before.workbench) !== JSON.stringify(after.workbench)) changed.push('workbench');
   if (JSON.stringify(before.notifications) !== JSON.stringify(after.notifications)) changed.push('notifications');
   if (JSON.stringify(before.privacy) !== JSON.stringify(after.privacy)) changed.push('privacy');
+  // 壁纸与能力位路由同样要能回滚：老版本快照没有这两个字段，按默认值比对
+  if (JSON.stringify(before.appearance ?? defaults(before.role).appearance) !== JSON.stringify(after.appearance ?? defaults(after.role).appearance)) {
+    changed.push('appearance');
+  }
+  if (JSON.stringify(before.routing ?? defaults(before.role).routing) !== JSON.stringify(after.routing ?? defaults(after.role).routing)) {
+    changed.push('routing');
+  }
   return changed.length ? changed : ['（无字段变化）'];
 }
 
@@ -142,6 +149,9 @@ export function registerSettingsVersionRoutes(router: Router, workspaceRoot: str
         hasKey: current.image.hasKey,
         keyMasked: current.image.keyMasked,
       },
+      // 壁纸与能力位路由：老快照里没有，用默认值兜底，回滚后界面不会出现空字段
+      appearance: target.prefs.appearance ?? defaults(viewer.role).appearance,
+      routing: target.prefs.routing ?? defaults(viewer.role).routing,
       updatedAt: new Date().toISOString(),
     };
     savePrefs(workspaceRoot, viewer.role, restored, viewer.userId);

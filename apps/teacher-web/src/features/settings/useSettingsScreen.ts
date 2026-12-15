@@ -5,12 +5,12 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
-  auth, fetchHealth, fetchPrefs, fetchPrefsVersions, roleLabel, rollbackPrefs, savePrefs,
-  sessionBadge, setImageKey, setModelKey, testImageModel, testModel,
-  type HealthInfo, type ModelStatus, type PrefsVersionView, type SessionRecord, type SettingsPatch,
-  type UserPrefs,
+  auth, diagnoseSystem, fetchHealth, fetchPrefs, fetchPrefsVersions, roleLabel, rollbackPrefs, savePrefs,
+  sessionBadge, setImageKey, setModelKey, testImageModel, testModel, testRouteModel, wallpaperCss,
+  type DiagReport, type HealthInfo, type ModelCapability, type ModelStatus, type PrefsVersionView,
+  type SessionRecord, type SettingsPatch, type UserPrefs,
 } from '@superedu/sdk';
-import { useTheme, type SettingsContext, type ThemeMode } from '@superedu/ui';
+import { applyWallpaper, useTheme, type SettingsContext, type ThemeMode } from '@superedu/ui';
 import { session, signOut } from '../../app/auth.ts';
 
 export function useSettingsScreen() {
@@ -24,7 +24,16 @@ export function useSettingsScreen() {
   const notice = ref('');
   const testText = ref('');
   const imageTestText = ref('');
+  const routeTestText = ref<Record<string, string>>({});
+  const diagnostics = ref<DiagReport | null>(null);
+  const diagnosing = ref(false);
   const { mode, resolved, setMode } = useTheme();
+
+  /** 壁纸立刻生效：不用等重启，也不用刷新页面 */
+  function paintWallpaper(next: UserPrefs): void {
+    const wall = next.appearance?.wallpaper;
+    applyWallpaper({ css: wallpaperCss(wall), dim: wall?.dim ?? 0 });
+  }
 
   const account = computed(() => ({
     name: session.value?.name ?? '未登录',
@@ -39,6 +48,7 @@ export function useSettingsScreen() {
         prefs: prefs.value, status: status.value, themeMode: mode.value, resolved: resolved.value,
         busy: busy.value, testText: testText.value, imageTestText: imageTestText.value, versions: versions.value,
         account: account.value, sessions: sessions.value, health: health.value, notice: notice.value,
+        routeTestText: routeTestText.value, diagnostics: diagnostics.value, diagnosing: diagnosing.value,
       }
     : null));
 
@@ -47,6 +57,7 @@ export function useSettingsScreen() {
     prefs.value = data.prefs;
     status.value = data.status;
     setMode(data.prefs.theme);
+    paintWallpaper(data.prefs);
     await Promise.all([loadVersions(), loadSessions(), loadHealth()]);
   }
 
@@ -71,6 +82,7 @@ export function useSettingsScreen() {
       prefs.value = data.prefs;
       status.value = data.status;
       notice.value = '已保存 ' + describe(patch);
+      paintWallpaper(data.prefs);
       await loadVersions();
     } catch (err) {
       notice.value = '保存失败：' + (err as Error).message;
@@ -152,12 +164,43 @@ export function useSettingsScreen() {
       const data = await rollbackPrefs(version);
       prefs.value = data.prefs;
       setMode(data.prefs.theme);
+      paintWallpaper(data.prefs);
       notice.value = data.from ? '已回滚到 v' + data.from.version + '（密钥不参与回滚）' : '已回滚';
       await Promise.all([loadVersions(), loadHealth()]);
     } catch (err) {
       notice.value = '回滚失败：' + (err as Error).message;
     } finally {
       busy.value = false;
+    }
+  }
+
+  /** 能力位连通性：探的是该能力位实际会走的模型，结论按能力位分开存 */
+  async function testRoute(capability: ModelCapability): Promise<void> {
+    busy.value = true;
+    try {
+      const { result, target, note } = await testRouteModel(capability);
+      const text = result.status === 'ok'
+        ? '连通性正常（' + (result.latencyMs ?? 0) + ' ms）· ' + target
+        : result.detail;
+      routeTestText.value = { ...routeTestText.value, [capability]: text + '（' + note + '）' };
+    } catch (err) {
+      routeTestText.value = { ...routeTestText.value, [capability]: '测试失败：' + (err as Error).message };
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  /** 系统自检：只读检查，逐项给结论与下一步 */
+  async function diagnose(): Promise<void> {
+    diagnosing.value = true;
+    notice.value = '正在自检…';
+    try {
+      diagnostics.value = await diagnoseSystem();
+      notice.value = '自检完成：正常 ' + diagnostics.value.summary.ok + ' · 提醒 ' + diagnostics.value.summary.warn + ' · 异常 ' + diagnostics.value.summary.error;
+    } catch (err) {
+      notice.value = '自检失败：' + (err as Error).message;
+    } finally {
+      diagnosing.value = false;
     }
   }
 
@@ -191,7 +234,7 @@ export function useSettingsScreen() {
     window.open(base + '#/settings', 'superedu-settings', 'width=1120,height=820');
   }
 
-  return { ctx, save, changeTheme, changeKey, test, changeImageKey, testImage, rollback, logoutAll, leave, close, openWindow };
+  return { ctx, save, changeTheme, changeKey, test, changeImageKey, testImage, rollback, logoutAll, leave, close, openWindow, testRoute, diagnose };
 }
 
 /** 保存提示只说改了什么，不把整个偏好倒出来 */
@@ -203,5 +246,7 @@ function describe(patch: SettingsPatch): string {
   if (patch.workbench) parts.push('工作台偏好');
   if (patch.notifications) parts.push('通知');
   if (patch.privacy) parts.push('隐私');
+  if (patch.appearance) parts.push('壁纸');
+  if (patch.routing) parts.push('能力位路由');
   return parts.length ? parts.join(' / ') : '偏好';
 }

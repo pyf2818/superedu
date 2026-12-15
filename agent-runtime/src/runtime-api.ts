@@ -45,6 +45,13 @@ export interface Runtime {
    */
   continue(taskId: string, prompt: string): { ok: boolean; error?: string };
   /**
+   * 断点恢复：服务重启后从落盘检查点接着跑长任务。
+   * 失败时返回原因：not_found（没有检查点）/ already_finished（已收尾）/ cancelled（已取消）
+   */
+  resume(taskId: string): { ok: boolean; error?: string };
+  /** 可恢复的任务：服务重启后仍然挂着「没干完」的活 */
+  resumable(): TaskSnapshot[];
+  /**
    * 回填一道选择题的答案：模型在 AskUserQuestion 上挂起时，界面用它把任务放行。
    * 找不到对应问题（已超时/已作答）时返回 false。
    */

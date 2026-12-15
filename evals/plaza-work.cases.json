@@ -1,0 +1,17 @@
+{
+  "suite": "plaza-work",
+  "title": "广场交互式作品：沙箱预览与一键 Fork 评测集",
+  "note": "作品是别人写的 HTML，一律按不可信输入处理：列表不夹带源码、预览必须带 CSP sandbox 头、Fork 只复制源码不执行。每条都要么看到明确结论，要么看到明确拒绝——不接受「看起来正常」。",
+  "workHtml": "<!doctype html><html><body><h1>评测演示</h1><button onclick=\"document.title='点了'\">点我</button></body></html>",
+  "cases": [
+    { "id": "pw-01", "name": "作品元信息随帖子下发", "check": "publish-work", "expect": "published" },
+    { "id": "pw-02", "name": "列表接口不夹带作品源码", "check": "list-no-source", "expect": "no-source" },
+    { "id": "pw-03", "name": "沙箱预览带 CSP sandbox 头", "check": "preview-csp", "expect": "sandboxed" },
+    { "id": "pw-04", "name": "非作品帖拒绝预览", "check": "preview-not-work", "expect": "rejected" },
+    { "id": "pw-05", "name": "非作品帖拒绝 Fork", "check": "fork-not-work", "expect": "rejected" },
+    { "id": "pw-06", "name": "未登录访问沙箱预览被拒", "check": "preview-anon", "expect": "rejected" },
+    { "id": "pw-07", "name": "超过 256KB 的作品被拒", "check": "publish-oversize", "expect": "rejected" },
+    { "id": "pw-08", "name": "非 HTML 作品被拒", "check": "publish-not-html", "expect": "rejected" },
+    { "id": "pw-09", "name": "Fork 后产物落到本人工作区且源码原样保留", "check": "fork-lands", "expect": "forked" }
+  ]
+}

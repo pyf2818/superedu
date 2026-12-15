@@ -128,6 +128,24 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
     return ok;
   }
 
+  /** 中断的任务快照：服务重启后从检查点还原出来的「没干完的活」 */
+  function interruptedSnapshots(): TaskSnapshot[] {
+    return runner.resumable().map((cp) => ({
+      id: cp.taskId,
+      ownerId: cp.input.user.id,
+      platform: cp.input.platform,
+      intent: cp.input.intent,
+      prompt: cp.input.prompt,
+      // 中断的任务挂成「已中断」：界面据此提示可以继续，而不是假装还在跑
+      status: 'interrupted',
+      plan: cp.steps,
+      artifacts: cp.artifacts ?? [],
+      revisions: [],
+      model: router.label(),
+      updatedAt: cp.updatedAt,
+    }));
+  }
+
   return {
     submit: runner.submit,
     continue: runner.continueRun,
@@ -140,8 +158,10 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
     },
     subscribe,
     approve,
-    get: (taskId) => tasks.get(taskId),
-    list: () => [...tasks.values()].sort((a, b) => b.updatedAt - a.updatedAt),
+    resume: (taskId) => runner.resumeRun(taskId),
+    resumable: () => interruptedSnapshots(),
+    get: (taskId) => tasks.get(taskId) ?? interruptedSnapshots().find((s) => s.id === taskId),
+    list: () => [...tasks.values(), ...interruptedSnapshots()].sort((a, b) => b.updatedAt - a.updatedAt),
     cancel(taskId) {
       cancelled.add(taskId);
       return true;

@@ -1,39 +1,19 @@
 ﻿/** 设置中心：外观 / 模型与算力 / 通知 / 隐私与数据；密钥只上行、不下行。
  * 偏好与密钥的读写与版本记录在 settings-prefs.ts / settings-history.ts，本文件只做路由与校验 */
 import type { Router } from '../http/router.ts';
+import type { Runtime } from '../../../../agent-runtime/src/index.ts';
 import { asString, readBody, sendJson } from '../http/respond.ts';
 import { scopedOrReject } from '../http/identity.ts';
-import type { ModelPref, ModelTestResult, UserPrefs } from '../../../../packages/sdk/src/index.ts';
+import type { ModelPref, UserPrefs } from '../../../../packages/sdk/src/index.ts';
 import type { AuditStore } from '../audit/store.ts';
 import { buildStatus, loadPrefs, pickProvider, pickSandbox, pickSessionSize, pickStartPage, pickTheme, readSecrets, savePrefs, viewerOf, writeSecrets, type Role } from './settings-prefs.ts';
 import { appendVersion, diffPrefs } from './settings-history.ts';
 import { mergeImagePatch, registerImageSettingsRoutes } from './settings-image.ts';
-
-/** 真测：配置不齐就明确 skipped，绝不假装连通；失败把原因原样带回 */
-async function probeModel(model: ModelPref, key?: string): Promise<ModelTestResult> {
-  if (!model.baseUrl) return { status: 'skipped', detail: '未填写接口地址（baseUrl），无法测试连通性。' };
-  if (!key) return { status: 'skipped', detail: '未保存密钥：本机自建模型（如 Ollama）可留空；云服务需先保存密钥再测试。' };
-
-  const started = Date.now();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    const res = await fetch(model.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
-      body: JSON.stringify({ model: model.model || 'default', messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }),
-    });
-    const latencyMs = Date.now() - started;
-    if (!res.ok) return { status: 'failed', detail: 'HTTP ' + res.status + '：' + (await res.text()).slice(0, 200), latencyMs };
-    await res.text();
-    return { status: 'ok', detail: '连通性正常：模型返回了 1 token 探针结果。', latencyMs };
-  } catch (err) {
-    return { status: 'failed', detail: err instanceof Error ? err.message : String(err), latencyMs: Date.now() - started };
-  } finally {
-    clearTimeout(timer);
-  }
-}
+import { isAllowedWallpaperUrl, mergeAppearance } from './settings-appearance.ts';
+import { mergeRouting } from './settings-routing.ts';
+import { probeModel } from './settings-probe.ts';
+import { registerRouteTestRoutes } from './settings-routing-routes.ts';
+import { registerSettingsDiagnoseRoutes } from './settings-diagnose.ts';
 
 export function registerSettingsRoutes(
   router: Router,
@@ -41,6 +21,8 @@ export function registerSettingsRoutes(
   activeModelLabel: () => string,
   profileApplied: () => boolean,
   audit: AuditStore,
+  runtime?: Runtime,
+  env?: Record<string, string | undefined>,
 ): void {
   router.get('/api/v1/settings/prefs', ({ res, query, identity }) => {
     const scope = scopedOrReject(identity, res, { role: query.get('role') });
@@ -76,6 +58,12 @@ export function registerSettingsRoutes(
       sendJson(res, 400, { error: 'bad_default_sandbox', message: 'defaultSandbox 只能是 read-only / workspace-write' });
       return;
     }
+    // 自定义壁纸只收白名单内的地址：非法地址直接 400，不静默丢弃
+    const wallpaper = patch.appearance?.wallpaper;
+    if (wallpaper?.url !== undefined && wallpaper.url.trim() && !isAllowedWallpaperUrl(String(wallpaper.url))) {
+      sendJson(res, 400, { error: 'bad_wallpaper', message: '壁纸只支持 http/https 图片地址或 base64 data:image（≤300KB）' });
+      return;
+    }
     const current = loadPrefs(workspaceRoot, role, userId);
     const next: UserPrefs = {
       ...current,
@@ -97,6 +85,9 @@ export function registerSettingsRoutes(
         : current.workbench,
       notifications: { ...current.notifications, ...(patch.notifications ?? {}) },
       privacy: { ...current.privacy, ...(patch.privacy ?? {}) },
+      // 外观与能力位路由：壁纸走白名单合并，路由按能力位逐个收敛
+      appearance: mergeAppearance(current.appearance, patch.appearance),
+      routing: mergeRouting(current.routing, patch.routing),
       updatedAt: new Date().toISOString(),
     };
     savePrefs(workspaceRoot, role, next, userId);
@@ -188,4 +179,10 @@ export function registerSettingsRoutes(
 
   // 生图模型：配置与探针独立成一组入口（settings-image.ts）
   registerImageSettingsRoutes(router, workspaceRoot, audit, activeModelLabel, profileApplied);
+
+  // 能力位路由探针：探的是「这个能力位实际会走的那个模型」，不是主模型
+  registerRouteTestRoutes(router, workspaceRoot, audit);
+
+  // 系统自检：只读诊断，跟着设置一起注册，省得再往 app.ts 里加一条
+  if (runtime) registerSettingsDiagnoseRoutes(router, runtime, workspaceRoot, env ?? process.env);
 }
