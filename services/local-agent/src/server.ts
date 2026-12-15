@@ -34,6 +34,8 @@ interface ActBody {
   nonce?: string;
   expiresAt?: number;
   expectTitle?: string;
+  /** 窗口句柄锁：标题可能重名，句柄锁到具体窗口实例 */
+  expectHwnd?: number;
   action?: InputAction;
 }
 
@@ -122,6 +124,18 @@ export function createLocalAgent(opts: LocalAgentOptions): LocalAgent {
         return;
       }
     }
+    const hwnd = body.expectHwnd;
+    if (hwnd !== undefined && Number.isFinite(hwnd) && hwnd > 0) {
+      const probe = probeDesktop();
+      if (!probe.available || probe.foregroundHwnd !== hwnd) {
+        guard.audit({ action: 'act', outcome: 'denied', reason: 'hwnd_mismatch', expect: hwnd, actual: probe.foregroundHwnd ?? null });
+        json(res, 409, {
+          ok: false, error: 'hwnd_mismatch',
+          message: '前台窗口句柄是「' + String(probe.foregroundHwnd ?? '未识别') + '」，与授权时锁定的「' + hwnd + '」不符，已中止（窗口可能被替换）',
+        });
+        return;
+      }
+    }
     const result = runInput(action);
     const evidence = result.ok ? captureScreen(join(opts.dataDir, 'evidence', 'act-' + now().toString(36) + '.png')) : undefined;
     guard.audit({
@@ -150,6 +164,7 @@ export function createLocalAgent(opts: LocalAgentOptions): LocalAgent {
         input,
         stopped: guard.stopped(),
         foreground: probe.foreground,
+        ...(probe.foregroundHwnd ? { foregroundHwnd: probe.foregroundHwnd } : {}),
         allowKinds: INPUT_KINDS,
         blockedKeys: BLOCKED_KEYS,
         at: new Date(now()).toISOString(),

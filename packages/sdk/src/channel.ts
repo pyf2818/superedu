@@ -171,6 +171,7 @@ export interface ComputerChannelStatus {
   input: boolean;
   stopped: boolean;
   foreground: string;
+  foregroundHwnd?: number;
   allowKinds: ComputerInputKind[];
   /** 永久禁止的系统级热键，界面要原样展示，不能藏起来 */
   blockedKeys: string[];
@@ -219,4 +220,42 @@ export interface ComputerStopResult {
   ok: boolean;
   message: string;
   stopped: boolean;
+}
+
+// ── 计划级整份授权（M36）：一次批准覆盖整份清单，但按序执行、逐项核验 ──
+
+export interface ComputerPlanStep {
+  id: string;
+  title: string;
+  action: ComputerInputAction;
+  expectTitle: string;
+  expectHwnd?: number;
+  fingerprint: string;
+}
+
+export interface ComputerPlanGrant {
+  id: string;
+  actor: string;
+  goal: string;
+  steps: ComputerPlanStep[];
+  fingerprint: string;
+  createdAt: number;
+  expiresAt: number;
+  status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled' | 'expired';
+  usedStepIds: string[];
+  cursor: number;
+  reason: string;
+}
+
+export interface ComputerPlanAuthorized {
+  grant: ComputerPlanGrant;
+  confirmHint: string;
+}
+
+export interface ComputerPlanRunResult {
+  ok: boolean;
+  code: string;
+  message: string;
+  grant: ComputerPlanGrant | null;
+  agent: Record<string, unknown> | null;
 }

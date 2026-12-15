@@ -87,7 +87,7 @@ const withInput = {
 };
 writeFileSync(join(dir, 'plan-input.json'), JSON.stringify(withInput), 'utf8');
 const refused = await tool('computer.execute').handler({ planFile: 'plan-input.json' }, ctx);
-ok('含键入的清单被拒绝执行', refused.ok === false && refused.error === 'channel_input_not_connected', JSON.stringify({ error: refused.error, digest: refused.digest }));
+ok('含键入的清单被拒绝执行', refused.ok === false && refused.error === 'input_requires_authorization', JSON.stringify({ error: refused.error, digest: refused.digest }));
 ok('拒绝文案说明键鼠需授权', refused.digest.includes('本地代理'), refused.digest);
 
 const forbidden = {
@@ -107,7 +107,7 @@ ok('审计文件已生成', existsSync(auditFile));
 if (existsSync(auditFile)) {
   const lines = readFileSync(auditFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
   ok('纯观察执行记为 ok', lines.some((l) => l.planFile === 'plan-observe.json' && l.outcome === 'ok'));
-  ok('键入清单执行记为 error', lines.some((l) => l.planFile === 'plan-input.json' && l.outcome === 'error'));
+  ok('键入清单执行记为 denied', lines.some((l) => l.planFile === 'plan-input.json' && l.outcome === 'denied'));
   ok('留痕带操作者与时间', lines.every((l) => l.actor && l.at && !Number.isNaN(Date.parse(l.at))));
 }
 

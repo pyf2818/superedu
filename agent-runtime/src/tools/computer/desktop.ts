@@ -23,6 +23,8 @@ export interface DesktopProbe {
   channel: 'desktop_windows' | 'unsupported_platform' | 'probe_failed';
   platform: string;
   foreground: string;
+  /** 前台窗口句柄：整份计划授权用它锁死到具体窗口实例（标题相同但句柄不同也会被拒） */
+  foregroundHwnd?: number;
   windows: DesktopWindow[];
   sampledAt: string;
   error?: string;
@@ -50,11 +52,12 @@ public class FxDesktop {
     GetWindowText(GetForegroundWindow(), sb, 512);
     return sb.ToString();
   }
+  public static long Hwnd() { return GetForegroundWindow().ToInt64(); }
 }
 "@
 $titles = @(Get-Process | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle.Trim().Length -gt 0 } |
   Select-Object -First 40 @{n='pid';e={$_.Id}}, @{n='process';e={$_.ProcessName}}, @{n='title';e={$_.MainWindowTitle}})
-[pscustomobject]@{ foreground = [FxDesktop]::Foreground(); windows = $titles } | ConvertTo-Json -Depth 4 -Compress
+[pscustomobject]@{ foreground = [FxDesktop]::Foreground(); hwnd = [FxDesktop]::Hwnd(); windows = $titles } | ConvertTo-Json -Depth 4 -Compress
 `;
 
 function runPowerShell(script: string, timeoutMs: number): string {
@@ -73,13 +76,14 @@ export function probeDesktop(): DesktopProbe {
   }
   try {
     const raw = runPowerShell(PROBE_SCRIPT, 8000);
-    const parsed = JSON.parse(raw) as { foreground?: string; windows?: DesktopWindow[] };
+    const parsed = JSON.parse(raw) as { foreground?: string; hwnd?: number; windows?: DesktopWindow[] };
     const windows = Array.isArray(parsed.windows) ? parsed.windows : [];
     return {
       ...base,
       available: true,
       channel: 'desktop_windows',
       foreground: String(parsed.foreground ?? ''),
+      ...(Number.isFinite(parsed.hwnd) && (parsed.hwnd ?? 0) > 0 ? { foregroundHwnd: Number(parsed.hwnd) } : {}),
       windows,
     };
   } catch (err) {

@@ -2,8 +2,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { extractAttachments, extractNodes, type Attachment, type RawSource, type TimelineNode } from './extract.ts';
+import { extractAttachments, extractNodes, type Attachment, type AwardItem, type RawSource, type TimelineNode } from './extract.ts';
 import { extractNodesWithLlm, type LlmExtract } from './extract-llm.ts';
+import { extractAwards, nodesFromAttachment, parseAttachment } from './attachment-text.ts';
 import { compDir, readState, sortNodes, writeState } from './store.ts';
 
 /** 采集器标识：便于站点方识别来源，也提醒抓取行为是只读的 */
@@ -52,41 +53,75 @@ export function addSource(
   return { ok: true, source };
 }
 
+/** 返回文件字节，供下载后立刻解析正文；失败时返回 null 并给出原因 */
 async function downloadAttachment(
   dir: string,
   attachment: { name: string; url: string },
-): Promise<Attachment> {
+): Promise<{ record: Attachment; bytes: Uint8Array | null }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
     const res = await fetch(attachment.url, { signal: controller.signal, headers: { 'user-agent': UA } });
-    if (!res.ok) return { ...attachment, status: 'failed', error: 'HTTP ' + res.status };
+    if (!res.ok) return { record: { ...attachment, status: 'failed', error: 'HTTP ' + res.status }, bytes: null };
     const buffer = Buffer.from(await res.arrayBuffer());
-    if (buffer.byteLength > MAX_ATTACHMENT_BYTES) return { ...attachment, status: 'failed', error: '文件超过 5MB，请人工下载后上传' };
+    if (buffer.byteLength > MAX_ATTACHMENT_BYTES) return { record: { ...attachment, status: 'failed', error: '文件超过 5MB，请人工下载后上传' }, bytes: null };
     const safe = (attachment.name.replace(/[\\/:*?"<>|]/g, '_') || 'attachment').slice(0, 80);
     mkdirSync(dir, { recursive: true });
     const abs = join(dir, safe);
     writeFileSync(abs, buffer);
     const sha256 = createHash('sha256').update(buffer).digest('hex');
-    return { name: safe, url: attachment.url, status: 'downloaded', size: buffer.byteLength, sha256 };
+    return { record: { name: safe, url: attachment.url, status: 'downloaded', size: buffer.byteLength, sha256 }, bytes: new Uint8Array(buffer) };
   } catch (err) {
-    return { ...attachment, status: 'failed', error: err instanceof Error ? err.message : String(err) };
+    return { record: { ...attachment, status: 'failed', error: err instanceof Error ? err.message : String(err) }, bytes: null };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 下载一个附件 → 解析正文 → 逐字抽取节点与奖项；去重后合并进状态与新增列表 */
+async function ingestAttachment(
+  dir: string,
+  link: { name: string; url: string },
+  source: RawSource,
+  state: ReturnType<typeof readState>,
+  addedAttachments: Attachment[],
+  addedNodes: TimelineNode[],
+  addedAwards: AwardItem[],
+): Promise<void> {
+  const saved = await downloadAttachment(dir, link);
+  state.attachments.push(saved.record);
+  addedAttachments.push(saved.record);
+  if (saved.record.status !== 'downloaded' || !saved.bytes) return;
+  const parsed = parseAttachment(saved.record.name, saved.bytes);
+  saved.record.textChars = parsed.chars;
+  if (!parsed.ok) { saved.record.textError = parsed.error; return; }
+  if (!parsed.text.trim()) return;
+  const attNodes = nodesFromAttachment(parsed.text, source, saved.record.name, extractNodes);
+  for (const node of attNodes) {
+    const dup = state.nodes.some((n) => n.category === node.category && n.dateText === node.dateText && n.evidence.slice(0, 20) === node.evidence.slice(0, 20));
+    if (!dup) { state.nodes.push(node); addedNodes.push(node); }
+  }
+  const awards = extractAwards(parsed.text, source, saved.record.name);
+  for (const award of awards) {
+    const dup = state.awards.some((a) => a.attachment === award.attachment && a.evidence === award.evidence && a.awardText === award.awardText);
+    if (!dup) { state.awards.push(award); addedAwards.push(award); }
+  }
+  saved.record.extractedNodes = attNodes.length;
+  saved.record.extractedAwards = awards.length;
 }
 
 /** 采集主流程：返回本轮每个源的结果；节点按来源去重后合并进状态 */
 export async function collect(
   root: string,
   opts: { sourceId?: string; withFiles?: boolean; extract?: LlmExtract } = {},
-): Promise<{ runs: Array<{ sourceId: string; status: 'ok' | 'failed'; nodes: number; error?: string }>; nodes: TimelineNode[]; attachments: Attachment[] }> {
+): Promise<{ runs: Array<{ sourceId: string; status: 'ok' | 'failed'; nodes: number; error?: string }>; nodes: TimelineNode[]; attachments: Attachment[]; awards: AwardItem[] }> {
   const state = readState(root);
   const targets = opts.sourceId ? state.sources.filter((s) => s.id === opts.sourceId) : state.sources;
-  if (!targets.length) return { runs: [], nodes: [], attachments: [] };
+  if (!targets.length) return { runs: [], nodes: [], attachments: [], awards: [] };
   const runs: Array<{ sourceId: string; status: 'ok' | 'failed'; nodes: number; error?: string }> = [];
   const addedNodes: TimelineNode[] = [];
   const addedAttachments: Attachment[] = [];
+  const addedAwards: AwardItem[] = [];
   const at = new Date().toISOString();
   const filesDir = join(compDir(root), 'files');
 
@@ -130,11 +165,8 @@ export async function collect(
     if (opts.withFiles && html && source.url) {
       const links = extractAttachments(html, source.url).slice(0, MAX_ATTACHMENTS);
       for (const link of links) {
-        const exists = state.attachments.some((a) => a.url === link.url);
-        if (exists) continue;
-        const saved = await downloadAttachment(filesDir, link);
-        state.attachments.push(saved);
-        addedAttachments.push(saved);
+        if (state.attachments.some((a) => a.url === link.url)) continue;
+        await ingestAttachment(filesDir, link, source, state, addedAttachments, addedNodes, addedAwards);
       }
     } else if (source.kind === 'local' && html === '' && /\.(pdf|docx?|xlsx?)$/i.test(source.name)) {
       // 本地登记的是文档正文：正文入时间线，不产生附件记录
@@ -151,11 +183,11 @@ export async function collect(
   state.lastRunAt = at;
   for (const source of state.sources) if (source.lastStatus === undefined) source.lastStatus = 'never';
   writeState(root, state);
-  return { runs, nodes: addedNodes, attachments: addedAttachments };
+  return { runs, nodes: addedNodes, attachments: addedAttachments, awards: addedAwards };
 }
 
 /** 时间线文稿：四类分组 + 每条来源与证据；没有任何节点时明确写「尚无可确认节点」而不是编造 */
-export function buildTimelineMarkdown(state: { nodes: TimelineNode[]; sources: RawSource[] }): string {
+export function buildTimelineMarkdown(state: { nodes: TimelineNode[]; sources: RawSource[]; awards?: AwardItem[] }): string {
   const groups: Array<{ title: string; categories: string[] }> = [
     { title: '一、规程与技术文件', categories: ['规程'] },
     { title: '二、报名与名额', categories: ['报名'] },
@@ -180,6 +212,17 @@ export function buildTimelineMarkdown(state: { nodes: TimelineNode[]; sources: R
     }
     lines.push('');
   }
-  lines.push('> 说明：所有节点均由规则从原文抽取，未经人工确认前不作为正式通知依据。');
+  lines.push('## 六、附件奖项（正文抽取，需人工校核）');
+  const awards = state.awards ?? [];
+  if (!awards.length) {
+    lines.push('- 尚未从附件正文抽到带日期的奖项记录。');
+  } else {
+    for (const award of awards) {
+      lines.push('- ' + (award.date ?? award.dateText + '（缺年份，待确认）') + ' · ' + award.winner + ' 获 ' + award.awardText + '  [' + award.attachment + ']');
+      lines.push('  - 原文：' + award.evidence);
+    }
+  }
+  lines.push('');
+  lines.push('> 说明：所有节点与奖项均由规则从原文/附件正文逐字抽取，未经人工确认前不作为正式通知依据。');
   return lines.join('\n');
 }

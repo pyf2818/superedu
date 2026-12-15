@@ -70,7 +70,10 @@
     "test:openai-compat": "node tools/openai-compat-test.mjs",
     "test:artifact-revision": "node tools/artifact-revision-test.mjs",
     "test:revision-limit": "node tools/revision-limit-test.mjs",
-    "test:comp-watch": "node tools/competition-watch-test.mjs"
+    "test:comp-watch": "node tools/competition-watch-test.mjs",
+    "test:plan-approval": "node tools/plan-approval-test.mjs",
+    "test:axtree": "node tools/axtree-test.mjs",
+    "test:attachment-extract": "node tools/attachment-extract-test.mjs"
   },
   "dependencies": {
     "vue": "^3.5.13",

@@ -21,6 +21,7 @@ import { registerCockpitRoutes } from './routes/cockpit.ts';
 import { registerChannelRoutes } from './routes/channel.ts';
 import { registerChannelRunRoutes } from './routes/channel-runs.ts';
 import { registerChannelComputerRoutes } from './routes/channel-computer.ts';
+import { registerChannelComputerPlanRoutes } from './routes/channel-computer-plan.ts';
 import { createGuiApprovalBroker } from '../../../agent-runtime/src/index.ts';
 import { registerInputRoutes, seedInputFiles } from './routes/inputs.ts';
 import { registerLibraryRoutes } from './routes/library.ts';
@@ -186,6 +187,7 @@ export function createApp(opts: AppOptions): App {
   // 真实浏览器通道（P0-2）：站点白名单、填报计划、执行与证据
   registerChannelRoutes(router, opts.workspaceRoot, audit);
   registerChannelComputerRoutes(router, opts.workspaceRoot, audit);
+  registerChannelComputerPlanRoutes(router, opts.workspaceRoot, audit);
   // 动作级审批：GUI 执行到 L3 就挂起，等这里放行；超时可配，默认 120 秒
   const guiApprovals = createGuiApprovalBroker({
     timeoutMs: Number(process.env.SUPEREDU_GUI_APPROVAL_TIMEOUT_MS ?? 120000),

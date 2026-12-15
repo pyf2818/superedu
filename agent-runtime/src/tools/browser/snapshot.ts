@@ -22,6 +22,9 @@ export interface RawNode {
   visible?: boolean;
   disabled?: boolean;
   frame?: string;
+  /** AXTree 节点对应的 CDP backendNodeId：有它就能直接按 Ref 定位，不依赖 CSS 选择器 */
+  backendNodeId?: number;
+  source?: 'axtree' | 'dom';
 }
 
 export interface SnapshotEntry {
@@ -31,6 +34,8 @@ export interface SnapshotEntry {
   selector: string;
   note?: string;
   frame?: string;
+  backendNodeId?: number;
+  source?: 'axtree' | 'dom';
 }
 
 export interface Snapshot {
@@ -103,7 +108,12 @@ export function buildSnapshot(nodes: RawNode[], opts: BuildOptions): Snapshot {
     }
     chars += line.length + 1;
     lines.push(line);
-    entries.push({ uid, role, name: name.replace(/^"|"$/g, ''), selector: node.selector, frame: node.frame, note: hidden ? '敏感字段：值不进入快照' : undefined });
+    entries.push({
+      uid, role, name: name.replace(/^"|"$/g, ''), selector: node.selector, frame: node.frame,
+      ...(node.backendNodeId !== undefined ? { backendNodeId: node.backendNodeId } : {}),
+      ...(node.source ? { source: node.source } : {}),
+      note: hidden ? '敏感字段：值不进入快照' : undefined,
+    });
   }
 
   if (truncated) lines.push('…（快照已截断，' + (nodes.length - entries.length - droppedHidden) + ' 个元素未展示；需要时请缩小范围或先筛选）');

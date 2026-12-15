@@ -1,7 +1,8 @@
 /** 电脑控制通道的访问层：只做路径与类型映射，界面状态留在组件里 */
 import { api } from '@superedu/sdk';
 import type {
-  ComputerAuthorizedAction, ComputerChannelStatus, ComputerInputAction, ComputerRunResult, ComputerStopResult,
+  ComputerAuthorizedAction, ComputerChannelStatus, ComputerInputAction, ComputerPlanAuthorized,
+  ComputerPlanRunResult, ComputerRunResult, ComputerStopResult,
 } from '@superedu/sdk';
 
 export function fetchComputerStatus(): Promise<ComputerChannelStatus> {
@@ -20,4 +21,22 @@ export function runComputerAction(id: string, fingerprint: string): Promise<Comp
 
 export function stopComputerChannel(): Promise<ComputerStopResult> {
   return api.post<ComputerStopResult>('/channel/computer/stop', {});
+}
+
+/** 整份计划授权：一次批准覆盖全部步骤，返回指纹与逐项执行入口 */
+export function authorizeComputerPlan(input: {
+  goal: string;
+  steps: Array<{ title?: string; action: ComputerInputAction; expectTitle?: string; expectHwnd?: number }>;
+  expectTitle?: string;
+  expectHwnd?: number;
+}): Promise<ComputerPlanAuthorized> {
+  return api.post<ComputerPlanAuthorized>('/channel/computer/plans', input);
+}
+
+export function runComputerPlanStep(planId: string, stepId: string, fingerprint: string): Promise<ComputerPlanRunResult> {
+  return api.post<ComputerPlanRunResult>('/channel/computer/plans/' + encodeURIComponent(planId) + '/steps/' + encodeURIComponent(stepId) + '/run', { fingerprint });
+}
+
+export function cancelComputerPlan(planId: string): Promise<ComputerPlanRunResult> {
+  return api.post<ComputerPlanRunResult>('/channel/computer/plans/' + encodeURIComponent(planId) + '/cancel', {});
 }

@@ -1,7 +1,7 @@
 /** 赛事数据存储：全部落在 workspace/.data/competition，纯 JSON，便于审计和人工修正 */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Attachment, RawSource, TimelineNode } from './extract.ts';
+import type { Attachment, AwardItem, RawSource, TimelineNode } from './extract.ts';
 
 export interface CollectRecord {
   sourceId: string;
@@ -19,13 +19,14 @@ export interface WatchConfig {
   /** 是否同时下载附件（规程 PDF 等） */
   withFiles: boolean;
   lastTriggeredAt?: string;
-  lastResult?: { at: string; okSources: number; failedSources: number; addedNodes: number; error?: string };
+  lastResult?: { at: string; okSources: number; failedSources: number; addedNodes: number; addedAwards?: number; error?: string };
 }
 
 export interface CompetitionState {
   sources: RawSource[];
   nodes: TimelineNode[];
   attachments: Attachment[];
+  awards: AwardItem[];
   runs: CollectRecord[];
   lastRunAt?: string;
   watch?: WatchConfig;
@@ -43,19 +44,20 @@ function statePath(root: string): string {
 
 export function readState(root: string): CompetitionState {
   const path = statePath(root);
-  if (!existsSync(path)) return { sources: [], nodes: [], attachments: [], runs: [] };
+  if (!existsSync(path)) return { sources: [], nodes: [], attachments: [], awards: [], runs: [] };
   try {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<CompetitionState>;
     return {
       sources: raw.sources ?? [],
       nodes: raw.nodes ?? [],
       attachments: raw.attachments ?? [],
+      awards: Array.isArray(raw.awards) ? raw.awards : [],
       runs: raw.runs ?? [],
       ...(raw.lastRunAt ? { lastRunAt: raw.lastRunAt } : {}),
       ...(raw.watch ? { watch: raw.watch } : {}),
     };
   } catch {
-    return { sources: [], nodes: [], attachments: [], runs: [] };
+    return { sources: [], nodes: [], attachments: [], awards: [], runs: [] };
   }
 }
 

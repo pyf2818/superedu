@@ -28,6 +28,12 @@ node services/local-agent/src/main.ts</pre>
           <div class="rc-row"><span class="rc-label">可用动作</span><span class="rc-value">{{ kindLabels }}</span></div>
           <div class="rc-row"><span class="rc-label">永久禁止</span><span class="rc-value rc-blocked">{{ (ch.status.value?.blockedKeys || []).join('、') }}</span></div>
 
+          <div class="rc-tabs">
+            <button type="button" :class="{ 'is-on': tab === 'single' }" @click="tab = 'single'">逐次授权</button>
+            <button type="button" :class="{ 'is-on': tab === 'plan' }" @click="tab = 'plan'">整份计划</button>
+          </div>
+
+          <template v-if="tab === 'single'">
           <ActionComposer
             :status="ch.status.value" :busy="ch.busy.value"
             @authorize="(a, t) => ch.authorize(a, t)" @stop="ch.stopAll"
@@ -37,8 +43,15 @@ node services/local-agent/src/main.ts</pre>
             v-if="ch.pending.value" :pending="ch.pending.value" :expires-text="ch.expiresText.value" :busy="ch.busy.value"
             @confirm="ch.confirmRun" @drop="ch.drop"
           />
+          </template>
 
-          <p v-if="ch.notice.value" class="rc-notice" :class="ch.noticeTone.value">{{ ch.notice.value }}</p>
+          <PlanPanel
+            v-else
+            :foreground="ch.status.value?.foreground || ''" :hwnd="ch.status.value?.foregroundHwnd"
+            :busy="ch.busy.value || planBusy" @busy="(v) => planBusy = v"
+          />
+
+          <p v-if="tab === 'single' && ch.notice.value" class="rc-notice" :class="ch.noticeTone.value">{{ ch.notice.value }}</p>
 
           <article v-if="ch.result.value" class="rc-card rc-result" :class="{ 'is-bad': !ch.result.value.ok }">
             <h3>{{ ch.result.value.ok ? '已执行' : '未执行' }}</h3>
@@ -53,10 +66,11 @@ node services/local-agent/src/main.ts</pre>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { AppTag } from '@superedu/ui';
 import ActionComposer from './ActionComposer.vue';
 import AuthCard from './AuthCard.vue';
+import PlanPanel from './plan/PlanPanel.vue';
 import { KIND_LABEL } from './format.ts';
 import { useComputerChannel } from './useComputerChannel.ts';
 
@@ -64,6 +78,8 @@ const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 
 const ch = useComputerChannel();
+const tab = ref<'single' | 'plan'>('single');
+const planBusy = ref(false);
 const kindLabels = computed(() => (ch.status.value?.allowKinds ?? []).map((k) => KIND_LABEL[k] ?? k).join(' / ') || '—');
 
 // 每次打开都重新读状态：代理可能刚被停掉，界面不能停在上一次的「就绪」
@@ -80,6 +96,9 @@ onMounted(() => { if (props.open) void ch.refresh(); });
 .rc-head h2 { margin: 0; font-size: 15px; color: var(--color-text-primary, #1f2430); }
 .rc-sub { margin: 4px 0 0; font-size: 11px; color: var(--color-text-tertiary, #6b7280); word-break: break-all; }
 .rc-body { display: flex; flex-direction: column; gap: 12px; }
+.rc-tabs { display: flex; gap: 6px; }
+.rc-tabs button { flex: 1; border: 1px solid var(--color-border, #e3e6ea); background: transparent; border-radius: 8px; padding: 6px; font-size: 12px; cursor: pointer; color: var(--color-text-secondary, #4a5260); }
+.rc-tabs button.is-on { border-color: var(--color-primary, #2f6feb); color: var(--color-primary, #2f6feb); font-weight: 600; }
 .rc-row { display: flex; gap: 10px; font-size: 12px; }
 .rc-label { width: 64px; flex: none; color: var(--color-text-tertiary, #6b7280); }
 .rc-value { color: var(--color-text-primary, #1f2430); word-break: break-all; }

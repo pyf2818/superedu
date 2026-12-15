@@ -36,6 +36,29 @@ export interface Attachment {
   size?: number;
   sha256?: string;
   error?: string;
+  /** 正文解析结果：字符数、抽到的节点/奖项条数；未解析或失败时留空 */
+  textChars?: number;
+  extractedNodes?: number;
+  extractedAwards?: number;
+  textError?: string;
+}
+
+/** 奖项条目：每条都必须能在附件正文里逐字找到 evidence 与 awardText，绝不凭标题猜奖 */
+export interface AwardItem {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  attachment: string;
+  /** 奖项原话（如「一等奖」） */
+  awardText: string;
+  /** 获奖对象原话（如「XX职业技术学院代表队」） */
+  winner: string;
+  /** 同一句里的日期（可能是 null，保留 dateText 供人工确认） */
+  date: string | null;
+  dateText: string;
+  /** 完整原文片段，逐字来自附件正文 */
+  evidence: string;
+  confidence: 'high' | 'medium';
 }
 
 /** 类目关键词：按「越具体越优先」排序，报名/材料在比赛之前判定，避免「报名比赛」被误判 */

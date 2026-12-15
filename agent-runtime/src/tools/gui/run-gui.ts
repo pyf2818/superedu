@@ -65,6 +65,10 @@ export interface GuiRunReport {
   startedAt: string;
   endedAt: string;
   note: string;
+  /** 观察来源：axtree（CDP 可访问性树）或 dom（回退快照） */
+  observationSource?: 'axtree' | 'dom';
+  /** 提交回执三重校验结果，未发生提交时为空 */
+  receipt?: { ok: boolean; code: string; message: string; checks: Record<string, boolean> };
 }
 
 export type GuiRunOutcome = { ok: true; report: GuiRunReport } | { ok: false; error: string; message: string };
@@ -183,6 +187,11 @@ export async function runGuiBrowserTask(req: GuiRunRequest): Promise<GuiRunOutco
       runId, url: pre.url, site: pre.site, goal: req.goal,
       status: outcome.status, steps, history: outcome.history,
       screenshot: evidence ? { file: evidence.file, bytes: evidence.bytes, sha256: evidence.sha256 } : null,
+      ...(driver.lastSource ? { observationSource: driver.lastSource } : {}),
+      ...(driver.lastReceipt ? { receipt: {
+        ok: driver.lastReceipt.ok, code: driver.lastReceipt.code, message: driver.lastReceipt.message,
+        checks: driver.lastReceipt.checks as unknown as Record<string, boolean>,
+      } } : {}),
       model: req.provider.label, actor: req.actor, startedAt, endedAt: new Date().toISOString(),
       note: outcome.status === 'completed'
         ? '模型逐步决策至目标达成：' + outcome.summary

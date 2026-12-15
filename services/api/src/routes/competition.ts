@@ -199,6 +199,8 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
       items,
       /* 采集时登记的远程附件：已下载的在 items 里，未下载的在这里说明原因 */
       remote: state.attachments,
+      /* 附件正文逐字抽取的奖项：每条绑定原文证据，供教师校核 */
+      awards: state.awards ?? [],
     });
   });
 

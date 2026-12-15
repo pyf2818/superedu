@@ -22,6 +22,7 @@ export interface AgentStatus {
   input: boolean;
   stopped: boolean;
   foreground: string;
+  foregroundHwnd?: number;
   allowKinds: string[];
   blockedKeys: string[];
   message: string;
@@ -87,7 +88,7 @@ export function fingerprintOf(action: InputAction, expectTitle: string): string 
   return createHash('sha256').update(canonical).digest('hex');
 }
 
-async function callAgent(config: AgentEnv, path: string, body: Record<string, unknown>, timeoutMs = 3000): Promise<{ status: number; json: Record<string, unknown> }> {
+export async function callAgent(config: AgentEnv, path: string, body: Record<string, unknown>, timeoutMs = 3000): Promise<{ status: number; json: Record<string, unknown> }> {
   const res = await fetch(config.url + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-agent-token': config.token },
@@ -125,6 +126,7 @@ export async function computerAgentStatus(env?: Record<string, string | undefine
       input: health.input === true,
       stopped,
       foreground: String(health.foreground ?? ''),
+      ...(Number.isFinite(health.foregroundHwnd) && (health.foregroundHwnd as number) > 0 ? { foregroundHwnd: Number(health.foregroundHwnd) } : {}),
       allowKinds: Array.isArray(health.allowKinds) ? health.allowKinds.map(String) : [],
       blockedKeys: Array.isArray(health.blockedKeys) ? health.blockedKeys.map(String) : [],
       message: stopped

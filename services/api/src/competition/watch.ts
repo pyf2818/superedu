@@ -12,6 +12,7 @@ export interface CollectResult {
   runs: Array<{ sourceId: string; status: 'ok' | 'failed'; error?: string }>;
   nodes: unknown[];
   attachments: unknown[];
+  awards?: unknown[];
 }
 
 export type Collector = (root: string, opts: { withFiles?: boolean; extract?: LlmExtract }) => Promise<CollectResult>;
@@ -67,6 +68,7 @@ export async function triggerWatch(opts: WatchOptions): Promise<WatchConfig['las
       okSources: collected.runs.length - failedSources.length,
       failedSources: failedSources.length,
       addedNodes: collected.nodes.length,
+      ...(collected.awards ? { addedAwards: collected.awards.length } : {}),
     };
     opts.onNotice?.({
       at,
