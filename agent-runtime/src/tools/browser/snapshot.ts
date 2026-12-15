@@ -11,6 +11,10 @@
  * 隐藏元素（display:none / visibility:hidden / 尺寸为 0）不进快照，避免模型去点看不见的东西。
  */
 import type { RiskLevel } from '../../../../packages/sdk/src/index.ts';
+import { isSensitive, isSubmitLikeEntry, SENSITIVE_FIELD } from './risk.ts';
+
+/** 敏感字段与提交类判定只维护一份（risk.ts），这里原样转出，别处不再各写一份 */
+export { SENSITIVE_FIELD, isSensitive };
 
 export interface RawNode {
   tag: string;
@@ -47,19 +51,11 @@ export interface Snapshot {
   droppedHidden: number;
 }
 
-/** 值必须隐藏的字段名（中英文都覆盖：口令、验证码这类一旦代填就是安全事故） */
-export const SENSITIVE_FIELD = /pass(word)?|pwd|captcha|otp|token|secret|验证码|口令|密码/i;
-
 const ROLE_BY_TAG: Record<string, string> = {
   button: 'button', a: 'link', input: 'input', select: 'select', textarea: 'textarea',
   h1: 'heading', h2: 'heading', h3: 'heading', label: 'label', form: 'form',
   table: 'table', tr: 'row', td: 'cell', li: 'listitem', img: 'image',
 };
-
-export function isSensitive(node: Pick<RawNode, 'name' | 'type' | 'tag'>): boolean {
-  if ((node.type ?? '').toLowerCase() === 'password') return true;
-  return SENSITIVE_FIELD.test(node.name ?? '');
-}
 
 function roleOf(node: RawNode): string {
   return (node.role ?? ROLE_BY_TAG[node.tag.toLowerCase()] ?? 'text').toLowerCase();
@@ -135,8 +131,7 @@ export function resolveUid(snapshot: Snapshot, uid: string): ResolveResult {
 /** 风险分级的输入：动作语义 + 目标元素角色（提交按钮比普通按钮危险） */
 export function riskOfEntry(entry: SnapshotEntry, intent: 'click' | 'type' | 'read'): { level: RiskLevel; reason: string } {
   if (intent === 'read') return { level: 'L0', reason: '只读取元素文本' };
-  const text = entry.name + ' ' + entry.role;
-  if (/提交|申报|报名|确认|支付|下单|submit/i.test(text)) return { level: 'L3', reason: '提交类控件，对外产生不可逆结果' };
+  if (isSubmitLikeEntry(entry)) return { level: 'L3', reason: '提交类控件，对外产生不可逆结果' };
   return { level: 'L2', reason: '本机输入动作（点击/键入）' };
 }
 

@@ -10,6 +10,12 @@ export interface OpenAiCompatConfig {
   model: string;
   capabilities: Capability[];
   kind?: ProviderKind;
+  /** 响应头超时（毫秒），默认 60s */
+  requestTimeoutMs?: number;
+  /** 响应体整体上限（毫秒），默认 5min：覆盖整个响应体生命周期 */
+  bodyTimeoutMs?: number;
+  /** 响应体两次数据块之间的空闲上限（毫秒），默认 60s */
+  bodyIdleTimeoutMs?: number;
 }
 
 interface DeltaShape {
@@ -20,7 +26,27 @@ interface DeltaShape {
 interface StreamShape { choices?: Array<{ delta?: DeltaShape; finish_reason?: string | null }> }
 
 const REQUEST_TIMEOUT_MS = 60_000;
+const BODY_TIMEOUT_MS = 300_000;
+const BODY_IDLE_TIMEOUT_MS = 60_000;
 const RETRY_STATUSES = new Set([429, 502, 503, 504]);
+
+/** 三段超时口径：响应头、响应体整体、响应体两次数据块之间的空闲 */
+interface StreamLimits {
+  requestMs: number;
+  bodyMs: number;
+  idleMs: number;
+}
+
+function limitsOf(cfg: OpenAiCompatConfig): StreamLimits {
+  return {
+    requestMs: cfg.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
+    bodyMs: cfg.bodyTimeoutMs ?? BODY_TIMEOUT_MS,
+    idleMs: cfg.bodyIdleTimeoutMs ?? BODY_IDLE_TIMEOUT_MS,
+  };
+}
+
+/** 响应体空闲超时：与网络异常分开，才能如实说「超时」而不是「读取失败」 */
+class BodyIdleTimeout extends Error {}
 
 interface Pairing {
   /** 下标：可以保留原生 tool_calls 的 assistant 消息 */
@@ -114,24 +140,53 @@ async function sleepMs(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-async function fetchWithRetry(url: string, init: RequestInit, signal?: AbortSignal): Promise<{ res?: Response; error?: string }> {
+/** 已打开的响应：看门狗要一直活到响应体读完，所以把清理与中断都交回调用方 */
+interface OpenedResponse {
+  res: Response;
+  /** 响应体读完或出错后调用：清掉看门狗与取消监听 */
+  release: () => void;
+  /** 强制中断（读超时/出错时用） */
+  abort: () => void;
+}
+
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit,
+  signal: AbortSignal | undefined,
+  limits: StreamLimits,
+): Promise<{ opened?: OpenedResponse; error?: string }> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
+    // 取消后不再重试：对已经 aborted 的 signal 再绑监听器也不会触发，只能先查一次
+    if (signal?.aborted) return { error: '请求已取消' };
     const ac = new AbortController();
     const onAbort = () => ac.abort();
-    signal?.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => ac.abort(), REQUEST_TIMEOUT_MS);
+    if (signal?.aborted) ac.abort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+    let headerTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => ac.abort(), limits.requestMs);
+    let bodyTimer: ReturnType<typeof setTimeout> | undefined;
+    const release = () => {
+      if (headerTimer) clearTimeout(headerTimer);
+      if (bodyTimer) clearTimeout(bodyTimer);
+      signal?.removeEventListener('abort', onAbort);
+    };
     try {
       const res = await fetch(url, { ...init, signal: ac.signal });
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      if (res.ok && res.body) return { res };
+      if (headerTimer) {
+        clearTimeout(headerTimer);
+        headerTimer = undefined;
+      }
+      if (res.ok && res.body) {
+        // 响应头已到：看门狗换成覆盖整个响应体生命周期的版本，读完或异常才清
+        bodyTimer = setTimeout(() => ac.abort(), limits.bodyMs);
+        return { opened: { res, release, abort: () => ac.abort() } };
+      }
+      release();
       if (!RETRY_STATUSES.has(res.status) || attempt === 2) {
         const tag = res.status === 429 ? 'rate_limit: ' : '';
         return { error: tag + '模型服务返回 HTTP ' + res.status };
       }
     } catch (err) {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
+      release();
       if (signal?.aborted) return { error: '请求已取消' };
       const msg = err instanceof Error ? err.message : String(err);
       if (attempt === 2) return { error: (/abort/i.test(msg) ? 'timeout: ' : '') + '无法连接模型服务：' + msg };
@@ -139,6 +194,43 @@ async function fetchWithRetry(url: string, init: RequestInit, signal?: AbortSign
     await sleepMs(400 * (2 ** attempt), signal);
   }
   return { error: '模型服务不可用' };
+}
+
+/**
+ * 读一个数据块：两次数据块之间的空闲上限也要有。
+ * 服务端返回 200 头后不续传时，reader.read() 会永远挂着——没有这道闸门，生成器就永久挂起。
+ */
+async function readChunk(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  idleMs: number,
+  abort: () => void,
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    // 挂兜底 catch：idle 超时后 abort() 让挂起的 reader.read() 以 AbortError 拒绝，
+    // 此时 Promise.race 已由 BodyIdleTimeout 决出，这条拒绝若无人接管会在 Node 20 上成 unhandledRejection
+    const pending = reader.read().catch(() => new Promise<never>(() => {}) as Promise<ReadableStreamReadResult<Uint8Array>>);
+    return await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          abort();
+          reject(new BodyIdleTimeout());
+        }, idleMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** 响应体读取失败的如实口径：取消就说取消，超时就说超时，不含糊成「失败」 */
+function bodyErrorMessage(err: unknown, signal?: AbortSignal): string {
+  if (signal?.aborted) return '请求已取消';
+  if (err instanceof BodyIdleTimeout) return 'timeout: 读取模型响应体超时';
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/abort/i.test(msg)) return 'timeout: 读取模型响应体中断（连接被中止）';
+  return '读取模型响应体失败：' + msg;
 }
 
 function parseCalls(calls: Map<number, { id: string; name: string; args: string }>): ModelChunk[] {
@@ -173,6 +265,7 @@ export function createOpenAiCompatProvider(cfg: OpenAiCompatConfig): ModelProvid
       if (req.maxOutputTokens) body.max_tokens = req.maxOutputTokens;
       if (req.reasoningEffort) body.reasoning_effort = req.reasoningEffort;
 
+      const limits = limitsOf(cfg);
       const opened = await fetchWithRetry(url, {
         method: 'POST',
         headers: {
@@ -180,45 +273,60 @@ export function createOpenAiCompatProvider(cfg: OpenAiCompatConfig): ModelProvid
           ...(cfg.apiKey ? { Authorization: 'Bearer ' + cfg.apiKey } : {}),
         },
         body: JSON.stringify(body),
-      }, req.signal);
+      }, req.signal, limits);
 
-      if (!opened.res?.body) {
+      if (!opened.opened?.res?.body) {
         yield { type: 'done', reason: 'error', message: opened.error ?? '模型服务未返回流' };
         return;
       }
 
-      const reader = opened.res.body.getReader();
+      const { res, release, abort } = opened.opened;
+      // 上面已对 !res.body 提前 return，这里非空断言即可（TS 跨解构不收窄）
+      const bodyStream = res.body!;
+      const reader = bodyStream.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
       const calls = new Map<number, { id: string; name: string; args: string }>();
-      while (true) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        buffer += decoder.decode(chunk.value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed.startsWith('data:')) continue;
-          const payload = trimmed.slice(5).trim();
-          if (!payload || payload === '[DONE]') continue;
-          let parsed: StreamShape;
-          try { parsed = JSON.parse(payload) as StreamShape; } catch { continue; }
-          const delta = parsed.choices?.[0]?.delta;
-          if (!delta) continue;
-          if (typeof delta.content === 'string' && delta.content) yield { type: 'delta', text: delta.content };
-          if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
-            yield { type: 'reasoning', text: delta.reasoning_content };
+      try {
+        while (true) {
+          let chunk: ReadableStreamReadResult<Uint8Array>;
+          try {
+            chunk = await readChunk(reader, limits.idleMs, abort);
+          } catch (err) {
+            reader.cancel().catch(() => {});
+            yield { type: 'done', reason: 'error', message: bodyErrorMessage(err, req.signal) };
+            return;
           }
-          for (const tc of delta.tool_calls ?? []) {
-            const idx = tc.index ?? 0;
-            const item = calls.get(idx) ?? { id: tc.id ?? 'tc-' + idx, name: '', args: '' };
-            if (tc.id) item.id = tc.id;
-            if (tc.function?.name) item.name += tc.function.name;
-            if (tc.function?.arguments) item.args += tc.function.arguments;
-            calls.set(idx, item);
+          if (chunk.done) break;
+          buffer += decoder.decode(chunk.value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const payload = trimmed.slice(5).trim();
+            if (!payload || payload === '[DONE]') continue;
+            let parsed: StreamShape;
+            try { parsed = JSON.parse(payload) as StreamShape; } catch { continue; }
+            const delta = parsed.choices?.[0]?.delta;
+            if (!delta) continue;
+            if (typeof delta.content === 'string' && delta.content) yield { type: 'delta', text: delta.content };
+            if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
+              yield { type: 'reasoning', text: delta.reasoning_content };
+            }
+            for (const tc of delta.tool_calls ?? []) {
+              const idx = tc.index ?? 0;
+              const item = calls.get(idx) ?? { id: tc.id ?? 'tc-' + idx, name: '', args: '' };
+              if (tc.id) item.id = tc.id;
+              if (tc.function?.name) item.name += tc.function.name;
+              if (tc.function?.arguments) item.args += tc.function.arguments;
+              calls.set(idx, item);
+            }
           }
         }
+      } finally {
+        // 响应体读完或出错：看门狗与取消监听都在这里收口，不留悬挂的定时器
+        release();
       }
       if (calls.size) {
         for (const tc of parseCalls(calls)) yield tc;

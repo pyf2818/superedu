@@ -96,6 +96,16 @@ export async function executeSteps(deps: LoopDeps, state: RunState): Promise<Loo
   return null;
 }
 
+/**
+ * 产物标题摘要：多智能体常给出同名产物（同名课件/教案各若干份），
+ * 直接把标题铺开会变成「A、A、A…」的流水账——同名合并成「A（3 份）」。
+ */
+function titleDigest(titles: string[]): string {
+  const counts = new Map<string, number>();
+  for (const title of titles) counts.set(title, (counts.get(title) ?? 0) + 1);
+  return [...counts.entries()].map(([title, n]) => (n > 1 ? title + '（' + n + ' 份）' : title)).join('｜');
+}
+
 /** 收尾：产物验真 + Stop 门禁 + 落检查点 */
 export function finalize(deps: LoopDeps, state: RunState): LoopOutcome {
   const { taskId, input, events } = deps;
@@ -106,7 +116,7 @@ export function finalize(deps: LoopDeps, state: RunState): LoopOutcome {
   const status: TaskStatus = !stopVerdict.ok || revisions.length ? 'needs_revision' : 'completed';
   const teamNote = team.length ? '｜' + teamView(team).length + ' 个子智能体协作（' + teamView(team).map((m) => m.agentName).join('、') + '）' : '';
   const summary = artifacts.length
-    ? '已完成 ' + artifacts.length + ' 个产物：' + artifacts.map((a) => a.title).join('、') + (revisions.length ? '（' + revisions.length + ' 项待修订）' : '') + teamNote
+    ? '已完成 ' + artifacts.length + ' 个产物：' + titleDigest(artifacts.map((a) => a.title)) + (revisions.length ? '（' + revisions.length + ' 项待修订）' : '') + teamNote
     : '已完成任务分析与回答' + teamNote;
   emit({ type: 'task.completed', taskId, summary, artifacts });
   deps.onStatus(status, artifacts);

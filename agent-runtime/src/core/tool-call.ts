@@ -2,6 +2,7 @@
 import type { AgentEvent, ArtifactRef, RiskLevel } from '../../../packages/sdk/src/index.ts';
 import { classify, needsHuman } from '../policy/levels.ts';
 import type { ApprovalGate } from '../policy/approval.ts';
+import { argsFingerprint } from '../policy/approval.ts';
 import type { ToolRegistry } from '../tools/registry.ts';
 import type { ModelMessage, ModelToolCall } from '../models/provider.ts';
 import type { ToolContext } from './types.ts';
@@ -44,6 +45,34 @@ function refuse(call: ModelToolCall, env: CallEnv, digest: string): false {
   return false;
 }
 
+/** 内层工具执行：容器工具（REPL）调别的工具时也要过风险分级与审批，不能只做 schema 校验 */
+function createInnerToolRunner(env: CallEnv): NonNullable<ToolContext['innerToolRunner']> {
+  return async (name, args) => {
+    // 与外层同一口径：成员白名单内的工具才能被容器工具内层调用，否则子智能体借 REPL 越权
+    if (env.member && !env.member.tools.includes(name) && name !== 'ToolSearch') {
+      return { ok: false, digest: '内层调用超出 ' + env.member.agentName + ' 授权范围：' + name, error: 'denied' };
+    }
+    const level = classify(name, args).level as RiskLevel;
+    if (level === 'L4') return { ok: false, digest: '内层调用命中禁止清单，已拦截：' + name, error: 'denied' };
+    if (env.blocked.has(name)) return { ok: false, digest: '内层调用被拒绝（同一步内此前已拒绝）：' + name, error: 'denied' };
+    const argsKey = argsFingerprint(args);
+    if (needsHuman(level) && !env.gate.sessionApproved(env.taskId, name, argsKey)) {
+      const asked = await env.gate.ask({ taskId: env.taskId, level, action: name, preview: JSON.stringify(args).slice(0, 300) });
+      if (asked.decision === 'reject' || asked.decision === 'read_only') {
+        return { ok: false, digest: '用户' + (asked.decision === 'reject' ? '拒绝执行' : '要求只读') + '，内层调用未执行：' + name, error: 'denied' };
+      }
+      if (asked.decision === 'approve_session') env.gate.rememberSession(env.taskId, name, argsKey);
+    }
+    // start 先于执行发出：订阅方按「start → end」顺序观测，latencyMs 如实计内层耗时
+    const started = Date.now();
+    env.emit({ type: 'tool.start', taskId: env.taskId, tool: name, argsPreview: JSON.stringify(args).slice(0, 200), riskLevel: level });
+    const result = await env.tools.run(name, args, env.toolCtx);
+    env.breaker?.record(name, result.ok);
+    env.emit({ type: 'tool.end', taskId: env.taskId, tool: name, status: result.ok ? 'ok' : 'error', resultDigest: result.digest, latencyMs: Date.now() - started });
+    return result;
+  };
+}
+
 export async function runToolCall(call: ModelToolCall, env: CallEnv): Promise<boolean> {
   const { taskId, emit, member } = env;
   if (env.blocked.has(call.name)) return refuse(call, env, '同一步内此前已被拒绝，不再重复执行');
@@ -57,15 +86,19 @@ export async function runToolCall(call: ModelToolCall, env: CallEnv): Promise<bo
 
   const level = classify(call.name, call.args).level as RiskLevel;
   if (level === 'L4') return refuse(call, env, '命中禁止清单，已拦截');
-  if (needsHuman(level) && !env.gate.sessionApproved(taskId, call.name)) {
+  // 会话级放行按（工具名 + 参数指纹）记账：批过一次不代表同工具换参数也能直接跑
+  const argsKey = argsFingerprint(call.args);
+  if (needsHuman(level) && !env.gate.sessionApproved(taskId, call.name, argsKey)) {
     const asked = await env.gate.ask({ taskId, level, action: call.name, preview: JSON.stringify(call.args).slice(0, 300) });
     if (asked.decision === 'reject' || asked.decision === 'read_only') {
       return refuse(call, env, '用户' + (asked.decision === 'reject' ? '拒绝执行' : '要求只读') + '，本次未执行');
     }
-    if (asked.decision === 'approve_session') env.gate.rememberSession(taskId, call.name);
+    if (asked.decision === 'approve_session') env.gate.rememberSession(taskId, call.name, argsKey);
   }
 
   const started = Date.now();
+  // 内层调用（REPL 的 tools.call）也要过同一套风险分级与审批：把内核执行器装进工具上下文
+  env.toolCtx.innerToolRunner = createInnerToolRunner(env);
   emit({ type: 'tool.start', taskId, tool: call.name, argsPreview: JSON.stringify(call.args).slice(0, 200), riskLevel: level });
   const result = await env.tools.run(call.name, call.args, env.toolCtx);
   env.breaker?.record(call.name, result.ok);
