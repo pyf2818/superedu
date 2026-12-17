@@ -175,7 +175,7 @@ console.log('\n[5] 真浏览器端到端：看快照 → 决策 → 点击/键�
       '<html><body>',
       '<input id="name" placeholder="姓名">',
       '<input id="cls" placeholder="班级">',
-      '<button id="save">提交报名</button>',
+      '<button id="save">保存草稿</button>',
       '<script>document.getElementById("save").addEventListener("click", () => {',
       '  document.title = "saved:" + document.getElementById("name").value + "/" + document.getElementById("cls").value;',
       '});</script>',
@@ -210,13 +210,13 @@ console.log('\n[5] 真浏览器端到端：看快照 → 决策 → 点击/键�
           return uid ? { name: 'type', uid, text: '软件2301' } : { name: 'ask_human', reason: '找不到班级输入框' };
         }
         if (!history.some((h) => h.includes('已点击'))) {
-          const uid = find('提交报名');
-          return uid ? { name: 'click', uid } : { name: 'ask_human', reason: '找不到提交按钮' };
+          const uid = find('保存草稿');
+          return uid ? { name: 'click', uid } : { name: 'ask_human', reason: '找不到保存按钮' };
         }
         return { name: 'finish', reason: '三项都做完了' };
       };
 
-      const outcome = await runGuiLoop({ goal: '填入姓名与班级并点击提交按钮', driver, decide });
+      const outcome = await runGuiLoop({ goal: '填入姓名与班级并点击保存按钮', driver, decide });
       const title = await session.evalValue('document.title');
       const nameValue = await session.evalValue('document.getElementById("name").value');
 

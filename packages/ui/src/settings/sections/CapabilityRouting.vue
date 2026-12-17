@@ -90,9 +90,7 @@ watch(() => props.ctx.prefs.routing, (next) => {
 }, { deep: true, immediate: true });
 
 function setSource(capability: ModelCapability, source: 'default' | 'custom'): void {
-  const next = { ...props.ctx.prefs.routing };
-  next[capability] = { ...route(capability), source };
-  emit('save', { routing: next });
+  emit('save', { routing: { [capability]: { source } } });
 }
 
 function save(capability: ModelCapability): void {

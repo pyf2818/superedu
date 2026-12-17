@@ -101,14 +101,20 @@ try {
     '共 ' + homeDirs.length + ' 个子目录');
   ok('主目录有上级可回退', home.body?.parent !== null);
 
+  // 越界浏览（主目录/绑定工作区/配置根目录之外）一律 403，不列内容——浏览沙箱收口后的新口径
   const deep = await json('/workspace/browse?path=' + encodeURIComponent(join(process.cwd(), 'agent-runtime')));
-  ok('指定路径能列出该目录内容', deep.status === 200 && (deep.body?.dirs ?? []).some((d) => d.name === 'src'),
-    (deep.body?.dirs ?? []).map((d) => d.name).slice(0, 6).join(','));
-  const missing = await json('/workspace/browse?path=' + encodeURIComponent(join(tmpdir(), '不存在的目录-xyz')));
+  ok('越出根目录集合的浏览被拒（403，不列内容）', deep.status === 403 && deep.body?.error === 'out_of_scope',
+    'status=' + deep.status + ' ' + String(deep.body?.error));
+  const homeSub = await json('/workspace/browse?path=' + encodeURIComponent(join(homedir(), 'AppData')));
+  ok('主目录子树内可正常浏览', homeSub.status === 200 && homeSub.body?.path === join(homedir(), 'AppData'),
+    String(homeSub.body?.path));
+  const missing = await json('/workspace/browse?path=' + encodeURIComponent(join(homedir(), '不存在的目录-xyz')));
   ok('目录不存在时返回原因而不是空列表', missing.status === 200 && typeof missing.body?.error === 'string', String(missing.body?.error));
 
   console.log('\n== 2. 工作空间：绑定与校验 ==');
-  tempBound = mkdtempSync(join(tmpdir(), 'superedu-bound-'));
+  // 新口径：绑定只允许用户主目录子树（或 SUPEREDU_WORKSPACE_ROOTS 扩展根），
+  // 因此测试目录建在主目录下而不是 tmpdir()（后者在本机解析到别的用户主目录，会被绑定策略拒）
+  tempBound = mkdtempSync(join(homedir(), 'superedu-bound-'));
   const bound = await json('/workspace/bind', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

@@ -251,7 +251,7 @@ onMounted(() => {
   font-size: var(--font-size-sm); color: var(--color-text-secondary); background: none; border: 1px solid transparent;
   border-radius: var(--radius-sm); cursor: pointer; }
 .tab:hover { background: var(--color-surface-hover); }
-.tab--on { color: var(--color-text); border-color: var(--color-border); background: var(--color-surface); }
+.tab--on { color: var(--color-text-primary); border-color: var(--color-border); background: var(--color-surface); }
 .tab__badge { min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: var(--font-size-xs);
   line-height: 18px; text-align: center; color: var(--color-warning); background: var(--color-code-bg); }
 .hint { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }

@@ -88,4 +88,23 @@ export function registerKbManageRoutes(router: Router, kb: KnowledgeService, aud
     }
     sendJson(res, 200, { removed: true, docId: params.id, stats: kb.stats() });
   });
+
+  router.post('/api/v1/kb/bases/:id/remove', async ({ req, res, params, identity }) => {
+    const body = await readBody(req);
+    const scope = scopedOrReject(identity, res, { role: asString(body.role) || null });
+    if (!scope) return;
+    const ok = kb.removeBase(params.id ?? '', scope.ownerId);
+    audit.record({
+      actor: { id: scope.ownerId, role: scope.role, name: scope.identity.name },
+      action: 'kb.base.remove',
+      target: params.id ?? '',
+      outcome: ok ? 'ok' : 'denied',
+    });
+    if (!ok) {
+      // 越权/不存在同样入审计，且不静默成功
+      sendJson(res, 404, { error: 'not_found', message: '知识库不存在' });
+      return;
+    }
+    sendJson(res, 200, { removed: true, baseId: params.id, stats: kb.stats() });
+  });
 }

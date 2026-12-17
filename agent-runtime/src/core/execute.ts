@@ -118,7 +118,7 @@ export function finalize(deps: LoopDeps, state: RunState): LoopOutcome {
   const summary = artifacts.length
     ? '已完成 ' + artifacts.length + ' 个产物：' + titleDigest(artifacts.map((a) => a.title)) + (revisions.length ? '（' + revisions.length + ' 项待修订）' : '') + teamNote
     : '已完成任务分析与回答' + teamNote;
-  emit({ type: 'task.completed', taskId, summary, artifacts });
+  emit({ type: 'task.completed', taskId, summary, artifacts, status });
   deps.onStatus(status, artifacts);
   deps.checkpoints.save(checkpointOf(taskId, input, state, status));
   return { status, artifacts, summary, revisions };

@@ -27,12 +27,18 @@
             <span>{{ item.tab }}</span>
           </button>
         </div>
+        <button type="button" class="tab home__mind" :title="'查看「' + current.name + '」的灵魂设定与记忆地图'" @click="openMind(current.key)">
+          <AppIcon name="lightbulb" :size="13" />
+          <span>档案</span>
+        </button>
       </template>
     </AgentStage>
 
     <template #composer>
       <AgentComposer
         ref="composer"
+        :agent-id="current.key"
+        @open-builder="openBuilder(current.key, $event)"
         :model="modelLabel"
         :workspace="workspace"
         :sandbox="sandbox"
@@ -51,7 +57,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
-  AgentChat, AgentComposer, AgentStage, AppIcon, type IconName, type StageSuggestion,
+  AgentChat, AgentComposer, AgentStage, AppIcon, openBuilder, openMind, type IconName, type StageSuggestion,
   useCapabilityCatalog,
 } from '@superedu/ui';
 import { fetchHealth, fetchWorkspace, fetchCapabilities } from '../../app/api-client.ts';
@@ -114,7 +120,7 @@ const AGENTS: AgentDef[] = [
     tagline: '什么都聊、什么都干：读文件、改文件、查资料、写说明，先在本机工作区里跑起来。',
     placeholder: '例如：看看工作区里有哪些文件，把最近一次的教案整理成一页说明',
     path: '/teaching',
-    routeNote: '通用指令会走教学 Agent 的执行链，一样能读写工作区。',
+    routeNote: '通用 Agent 有自己的设定：读写工作区、查资料、写说明都能干。',
     suggestions: [
       { label: '看看工作区里有什么文件', prompt: '列出我工作区里的文件，说明每一类是什么、最近改过哪些', icon: 'folder' },
       { label: '把最近一次产物整理成一页说明', prompt: '把最近一次生成的教案整理成一页说明，写清结构、亮点与待补的地方', icon: 'clipboard' },
@@ -133,7 +139,7 @@ const composer = ref<{ fill: (text: string) => void } | null>(null);
 
 /** 新建任务页也是三个 Agent 的入口：能力目录跟着选中的 Agent 走，不另开页面 */
 const { catalog: capabilities, error: capabilityError, reload: reloadCapabilities } =
-  useCapabilityCatalog(() => fetchCapabilities(key.value === 'general' ? 'teaching' : key.value));
+  useCapabilityCatalog(() => fetchCapabilities(key.value));
 watch(key, () => { reloadCapabilities(); });
 
 const FALLBACK: AgentDef = AGENTS[0] as AgentDef;
@@ -149,7 +155,7 @@ function onSubmit(payload: { prompt: string; sandbox: 'read-only' | 'workspace-w
   sandbox.value = payload.sandbox;
   void router.push({
     path: current.value.path,
-    query: { prompt: payload.prompt, sandbox: payload.sandbox, effort: payload.reasoningEffort ?? 'medium' },
+    query: { prompt: payload.prompt, sandbox: payload.sandbox, effort: payload.reasoningEffort ?? 'medium', agent: current.value.key },
   });
 }
 

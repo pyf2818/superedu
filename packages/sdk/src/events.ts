@@ -32,7 +32,7 @@ export type AgentEvent =
   | { type: 'subagent.done'; taskId: string; agentId: string; agentName: string; stepId: string; status: 'ok' | 'blocked'; digest: string; artifacts: string[] }
   | { type: 'budget.warning'; taskId: string; used: number; limit: number }
   | { type: 'task.paused' | 'task.resumed'; taskId: string; reason?: string }
-  | { type: 'task.completed'; taskId: string; summary: string; artifacts: ArtifactRef[] }
+  | { type: 'task.completed'; taskId: string; summary: string; artifacts: ArtifactRef[]; /** needs_revision 也是收尾：带上真实终态，前端不再把「待复核」当「已完成」拖着 */ status?: TaskStatus }
   | { type: 'task.failed'; taskId: string; code: string; message: string; retriable: boolean }
   | { type: 'error'; code: string; message: string; retriable: boolean };
 

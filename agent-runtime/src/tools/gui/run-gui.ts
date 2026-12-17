@@ -126,7 +126,11 @@ export async function runGuiBrowserTask(req: GuiRunRequest): Promise<GuiRunOutco
     const target = await openTarget(browser.port, pre.url);
     targetId = target.targetId;
     const session = await connectCdp(target.wsUrl);
-    const driver = createCdpGuiDriver(session, { startGeneration: 1 });
+    // 白名单随 driver 一起下发：模型在循环里发出的 navigate 也要过同一道站点准入
+    const driver = createCdpGuiDriver(session, {
+      startGeneration: 1,
+      siteRules: siteRules(loadSchoolSites(req.workspaceRoot)),
+    });
 
     let currentStep = 0;
     const outcome = await runGuiLoop({

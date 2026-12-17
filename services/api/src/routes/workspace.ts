@@ -1,12 +1,12 @@
 /**
  * 工作空间路由：浏览本机目录、绑定/解绑工作区。
- * 游客与只读账号一律拒绝——本机目录是真实资料，不能让试用会话去翻。
+ * 测试阶段不区分游客与正式账号：是否可浏览只由路径白名单决定（越界仍 403）。
  */
 import type { Router } from '../http/router.ts';
 import type { Identity } from '../auth/service.ts';
 import { asString, readBody, sendJson } from '../http/respond.ts';
 import type { AuditStore } from '../audit/store.ts';
-import { browseDir, defaultStart, listRoots } from '../workspace/browse.ts';
+import { browseDir, browseRoots, defaultStart, listRoots } from '../workspace/browse.ts';
 import type { WorkspaceService } from '../workspace/service.ts';
 
 function requireWriter(identity: Identity | null, res: Parameters<typeof sendJson>[0]): identity is Identity {
@@ -15,7 +15,7 @@ function requireWriter(identity: Identity | null, res: Parameters<typeof sendJso
     return false;
   }
   if (identity.guest) {
-    sendJson(res, 403, { error: 'guest_readonly', message: '游客试用使用临时沙箱，不能指向本机目录' });
+    sendJson(res, 403, { error: 'guest_readonly', message: '游客试用不能指向或浏览本机目录' });
     return false;
   }
   if (identity.readOnly) {
@@ -45,7 +45,14 @@ export function registerWorkspaceRoutes(router: Router, workspace: WorkspaceServ
       return;
     }
     const asked = query.get('path') ?? '';
-    sendJson(res, 200, browseDir(asked || defaultStart()));
+    // 浏览限定在「用户主目录 + 已绑定工作区 + 默认工作区 + 配置根目录」集合内，越界返回 403 而不是列出内容
+    const view = workspace.view(identity.userId);
+    const listing = browseDir(asked || defaultStart(), browseRoots([view.bound ? view.path : null, view.defaultPath]));
+    if (listing.outOfScope) {
+      sendJson(res, 403, { error: 'out_of_scope', message: listing.error });
+      return;
+    }
+    sendJson(res, 200, listing);
   });
 
   router.get('/api/v1/workspace/roots', ({ res, identity }) => {

@@ -57,5 +57,5 @@ function add(): void {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
 .field { padding: 4px var(--space-2); font-size: var(--font-size-xs); border: 1px solid var(--color-border);
-  border-radius: var(--radius-xs); background: var(--color-surface); color: var(--color-text); min-width: 0; }
+  border-radius: var(--radius-xs); background: var(--color-surface); color: var(--color-text-primary); min-width: 0; }
 </style>

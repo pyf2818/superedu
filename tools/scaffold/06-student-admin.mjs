@@ -363,7 +363,7 @@ w(A + 'package.json', JSON.stringify({
   dependencies: { vue: '^3.5.13', 'vue-router': '^4.5.0' },
   devDependencies: { '@vitejs/plugin-vue': '^5.2.1', typescript: '~5.7.2', vite: '^6.0.7', 'vue-tsc': '^2.2.0' },
 }, null, 2) + '\n');
-w(A + 'vite.config.ts', viteConfig(5175));
+w(A + 'vite.config.ts', viteConfig(5172));
 w(A + 'tsconfig.json', tsconfig);
 w(A + 'index.html', indexHtml('教学工作站 · 管理端'));
 w(A + 'src/env.d.ts', envDts);

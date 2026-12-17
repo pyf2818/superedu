@@ -1,9 +1,8 @@
 /** 极小路由：只支持静态段与 :param，够用且无依赖。同时承担「谁在调用」的统一判定（会话 → 身份 → 角色策略） */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { sendJson } from './respond.ts';
+import { HttpError, sendJson } from './respond.ts';
 import { clearSessionCookie, readSessionToken } from './identity.ts';
 import { rejectIfReadOnly } from './readonly.ts';
-import { rejectIfGuestPersist } from './guest.ts';
 import type { AuthService, Identity } from '../auth/service.ts';
 import type { UserRole } from '../../../../packages/sdk/src/index.ts';
 
@@ -49,6 +48,7 @@ export function createRouter(auth?: AuthService): Router {
       sendJson(res, 401, { error: 'unauthenticated', message: '会话缺失或已过期，请重新登录' });
       return false;
     }
+    // 角色策略：路由声明的 roles 白名单是硬门禁，不在名单内的角色一律 403
     if (policy.roles && !policy.roles.includes(identity.role)) {
       sendJson(res, 403, {
         error: 'forbidden',
@@ -59,8 +59,6 @@ export function createRouter(auth?: AuthService): Router {
     }
     // 只读账号（游客）：规则本身在 http/readonly.ts，这里只留一个调用点
     if (rejectIfReadOnly(res, identity, method, pathname)) return false;
-    // 游客试用：可写但只在试用沙箱内，正式库写入在这里按白名单拦下
-    if (rejectIfGuestPersist(res, identity, method, pathname)) return false;
     return true;
   }
 
@@ -70,7 +68,13 @@ export function createRouter(auth?: AuthService): Router {
     patch: (path, handler, policy) => add('PATCH', path, handler, policy),
     routes: () => table.map((r) => r.method + ' /' + r.parts.join('/')),
     async handle(req, res) {
-      const url = new URL(req.url ?? '/', 'http://localhost');
+      let url: URL;
+      try {
+        url = new URL(req.url ?? '/', 'http://localhost');
+      } catch {
+        sendJson(res, 400, { error: 'bad_request', message: '请求地址无法解析' });
+        return true;
+      }
       const parts = url.pathname.split('/').filter(Boolean);
       for (const route of table) {
         if (route.method !== (req.method ?? 'GET')) continue;
@@ -79,7 +83,13 @@ export function createRouter(auth?: AuthService): Router {
         let matched = true;
         route.parts.forEach((part, i) => {
           const actual = parts[i] ?? '';
-          if (part.startsWith(':')) params[part.slice(1)] = decodeURIComponent(actual);
+          if (part.startsWith(':')) {
+            try {
+              params[part.slice(1)] = decodeURIComponent(actual);
+            } catch {
+              matched = false;
+            }
+          }
           else if (part !== actual) matched = false;
         });
         if (!matched) continue;
@@ -88,7 +98,17 @@ export function createRouter(auth?: AuthService): Router {
         const identity = resolved?.identity ?? null;
         if (!guard(res, identity, route.policy, req.method ?? 'GET', url.pathname)) return true;
         if (resolved) res.setHeader('X-SuperEdu-User', resolved.identity.userId);
-        await route.handler({ req, res, params, query: url.searchParams, url, identity, token });
+        try {
+          await route.handler({ req, res, params, query: url.searchParams, url, identity, token });
+        } catch (err) {
+          // 统一错误处理：HttpError 按自带状态码返回（4xx 是客户端错，如坏 JSON / 超大 body）；
+          // 其余异常一律 500 且不回显内部细节（细节由 server.ts 顶层记 console.error 审计）
+          if (err instanceof HttpError && !res.headersSent) {
+            sendJson(res, err.status, { error: err.message, status: err.status });
+          } else if (!(err instanceof HttpError) && !res.headersSent) {
+            sendJson(res, 500, { error: 'internal_error', message: '服务内部错误，请稍后再试' });
+          }
+        }
         return true;
       }
       return false;

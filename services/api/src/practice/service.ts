@@ -9,7 +9,7 @@ import type {
 } from '../../../../packages/sdk/src/index.ts';
 import type { TutorActivity } from '../study/activity.ts';
 import { buildStudentReport } from './report.ts';
-import type { PracticeAttempt, PracticeQuestion, PracticeSet, PracticeStore } from './store.ts';
+import type { PracticeAttempt, PracticeQuestion, PracticeSet, PracticeStore, WrongRecord } from './store.ts';
 
 export interface PracticeService {
   sets(ownerId: string): PracticeSetSummary[];
@@ -25,6 +25,8 @@ export interface PracticeService {
     | { ok: true; result: AttemptResult }
     | { ok: false; error: string; message: string };
   wrongs(studentId: string, includeResolved: boolean): WrongItem[];
+  /** 记一条非题库错题（助学 Agent 自测里做错的题）：题干与解析随记录存，不依赖题库 */
+  addCustomWrong(studentId: string, input: { stem: string; knowledgePoint?: string; answer?: string[]; explanation?: string }): WrongItem;
   resolve(questionId: string, studentId: string, resolved: boolean): boolean;
   /** 变式训练：同题目集、同知识点的其它题目（来自题库，不是现编题） */
   variants(questionId: string): {
@@ -212,17 +214,18 @@ export function createPracticeService(store: PracticeStore): PracticeService {
           const q = questionById.get(w.questionId);
           const set = q ? setById.get(q.setId) : undefined;
           const reason = q ? wrongReason(q, w.lastChosen) : undefined;
+          const custom = q ? undefined : w.custom;
           const item: WrongItem = {
             questionId: w.questionId,
             setId: q?.setId ?? '',
-            setTitle: set?.title ?? '（题目集已删除）',
-            stem: q?.stem ?? '',
-            knowledgePoint: q?.knowledgePoint ?? '',
+            setTitle: set?.title ?? (custom ? '助学 Agent 自测错题' : '（题目集已删除）'),
+            stem: q?.stem ?? custom?.stem ?? '',
+            knowledgePoint: q?.knowledgePoint ?? custom?.knowledgePoint ?? '',
             occurrences: w.occurrences,
             lastAt: w.lastAt,
             lastChosen: w.lastChosen,
-            answer: q?.answer ?? [],
-            explanation: q?.explanation ?? '',
+            answer: q?.answer ?? custom?.answer ?? [],
+            explanation: q?.explanation ?? custom?.explanation ?? '',
             resolved: Boolean(w.resolvedAt),
           };
           return reason ? { ...item, reason } : item;
@@ -236,6 +239,29 @@ export function createPracticeService(store: PracticeStore): PracticeService {
       found.resolvedAt = resolved ? Date.now() : undefined;
       store.save();
       return true;
+    },
+
+    addCustomWrong(studentId, input) {
+      const stem = String(input.stem ?? '').trim().slice(0, 600);
+      if (!stem) throw new Error('需要题干');
+      const questionId = 'study-' + nextId('w');
+      const custom = {
+        stem,
+        knowledgePoint: String(input.knowledgePoint ?? '').trim().slice(0, 60),
+        answer: (input.answer ?? []).map((a) => String(a)).slice(0, 8),
+        explanation: String(input.explanation ?? '').trim().slice(0, 800),
+      };
+      const record: WrongRecord = {
+        questionId, studentId, occurrences: 1, lastAt: Date.now(), lastChosen: [],
+        custom,
+      };
+      store.state.wrongs.push(record);
+      store.save();
+      return {
+        questionId, setId: '', setTitle: '助学 Agent 自测错题', stem,
+        knowledgePoint: custom.knowledgePoint, occurrences: 1, lastAt: record.lastAt,
+        lastChosen: [], answer: custom.answer, explanation: custom.explanation, resolved: false,
+      };
     },
 
     variants(questionId) {

@@ -8,7 +8,7 @@
  *  - 口令/验证码类字段的值永不进入快照（与 DOM 快照同一条红线）。
  */
 import type { RawNode } from './snapshot.ts';
-import { isSensitive } from './snapshot.ts';
+import { isSensitive } from './risk.ts';
 
 export interface AxSession {
   send(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;

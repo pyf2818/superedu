@@ -88,17 +88,17 @@ const sections = computed(() => [
 .side__local { display: flex; align-items: center; gap: 6px; margin: 0 var(--space-2); font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .side__tabs { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--color-surface-2, rgba(0, 0, 0, 0.04)); }
 .side__tab { flex: 1; padding: 4px 2px; font-size: var(--font-size-xs); color: var(--color-text-secondary); background: transparent; border: 0; border-radius: calc(var(--radius-sm) - 2px); cursor: pointer; }
-.side__tab--on { background: var(--color-surface); color: var(--color-text); font-weight: var(--font-weight-semibold); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.side__tab--on { background: var(--color-surface); color: var(--color-text-primary); font-weight: var(--font-weight-semibold); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
 .side__nav, .side__foot { display: grid; gap: 1px; }
 .side__foot { margin-top: auto; padding-top: var(--space-2); border-top: 1px solid var(--color-border); }
 .row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; font-size: var(--font-size-sm); color: var(--color-text-secondary); background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer; text-align: left; }
 .row:hover { background: var(--color-surface-2, rgba(0, 0, 0, 0.04)); }
-.row--on { background: var(--color-surface-2, rgba(0, 0, 0, 0.06)); color: var(--color-text); font-weight: var(--font-weight-semibold); }
+.row--on { background: var(--color-surface-2, rgba(0, 0, 0, 0.06)); color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
 .row__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row__count { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .side__grouphead { display: flex; align-items: center; justify-content: space-between; margin: var(--space-2) var(--space-2) 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .add { display: inline-flex; padding: 2px; color: var(--color-text-tertiary); background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
-.add:hover { background: var(--color-surface-2, rgba(0, 0, 0, 0.06)); color: var(--color-text); }
+.add:hover { background: var(--color-surface-2, rgba(0, 0, 0, 0.06)); color: var(--color-text-primary); }
 .groups { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
 .groups__item { display: flex; align-items: center; border-radius: var(--radius-sm); }
 .groups__item--on { background: var(--color-surface-2, rgba(0, 0, 0, 0.06)); }

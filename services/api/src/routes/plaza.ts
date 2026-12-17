@@ -14,7 +14,7 @@ export function registerPlazaRoutes(router: Router, workspaceRoot: string): void
     const viewerRef = viewerOf(scope.identity, res);
     if (!viewerRef) return;
     const state = load(workspaceRoot);
-    const viewer = me(state, viewerRef);
+    const viewer = me(state, viewerRef); void viewer;
     const tag = query.get('tag') ?? '';
     const text = (query.get('q') ?? '').trim().toLowerCase();
     const authorId = query.get('authorId') ?? '';
@@ -71,6 +71,11 @@ export function registerPlazaRoutes(router: Router, workspaceRoot: string): void
     const visibility = asString(body.visibility) === 'course' ? 'course' : 'public';
     // 作品正文：给了就算交互式作品。校验只看体积与基本形态，安全由沙箱头兜住
     const workHtml = asString(body.workHtml).trim();
+    // 配图：内联 data URL，本地直接入库；只收图片类型，最多 6 张、合计约 3MB
+    const imageUrls = asStringArray(body.images)
+      .filter((u) => /^data:image\/(png|jpeg|jpg|gif|webp|bmp);base64,/i.test(u))
+      .slice(0, 6);
+    const imageBytes = imageUrls.reduce((n, u) => n + u.length, 0);
 
     if (title.length < 4) {
       sendJson(res, 400, { error: 'bad_title', message: '标题至少 4 个字，便于他人检索' });
@@ -96,6 +101,11 @@ export function registerPlazaRoutes(router: Router, workspaceRoot: string): void
       }
     }
 
+    if (imageBytes > 3 * 1024 * 1024) {
+      sendJson(res, 400, { error: 'image_too_large', message: '配图合计约 2MB 以上，请压缩后再发布' });
+      return;
+    }
+
     const state = load(workspaceRoot);
     const post: StoredPost = {
       id: 'post-' + Date.now().toString(36),
@@ -113,6 +123,9 @@ export function registerPlazaRoutes(router: Router, workspaceRoot: string): void
       commentCount: 0,
       ...(workHtml.length > 0
         ? { work: { kind: 'html' as const, html: workHtml, bytes: Buffer.byteLength(workHtml, 'utf8') } }
+        : {}),
+      ...(imageUrls.length > 0
+        ? { images: imageUrls.map((url, i) => ({ id: 'img-' + (i + 1), name: '图片 ' + (i + 1), url })) }
         : {}),
     };
     state.posts.unshift(post);

@@ -50,13 +50,27 @@ export interface SessionRecord {
   current: boolean;
 }
 
+/** 演示账号清单：账号名与说明。口令只有服务端开启试点开关后才会随这一项下发，前端包本身不带口令 */
+export interface DemoAccount {
+  account: string;
+  label: string;
+  /** 仅在服务端开启演示开关且部署环境注入口令时才有值 */
+  password?: string;
+}
+
+/** 演示账号按端取：同一批种子账号，不同端只看自己那部分 */
+export type DemoAccountScope = 'teacher' | 'student' | 'staff';
+
 export const auth = {
   login: (input: LoginInput) => api.post<LoginResult>('/auth/login', input),
   /** 注册即登录：服务端 201 后同一响应里已经带好会话 */
   register: (input: RegisterInput) => api.post<RegisterResult>('/auth/register', input),
-  /** 游客快速查看：不需要口令，拿到的是 2 小时试用会话（数据不入库） */
+  /** 游客快速查看：不需要口令，拿到的是 2 小时试用会话（工作区数据持久保存） */
   guest: (role: RegisterableRole = 'teacher') => api.post<GuestResult>('/auth/guest', { role }),
   policy: () => api.get<AuthPolicy>('/auth/policy'),
+  /** 演示账号清单：服务端开关默认关闭，此时返回空数组，前端只显示账号名 */
+  demoAccounts: (scope?: DemoAccountScope) =>
+    api.get<{ items: DemoAccount[]; enabled: boolean }>('/auth/demo-accounts' + (scope ? '?scope=' + scope : '')),
   logout: () => api.post<{ ok: boolean; revoked: boolean; trialCleared?: boolean }>('/auth/logout'),
   me: () => api.get<{ user: SessionUser }>('/auth/me'),
   sessions: () => api.get<{ items: SessionRecord[] }>('/auth/sessions'),
@@ -88,7 +102,7 @@ export function userSubLabel(user: SessionUser): string {
 /** 游客与只读账号的界面提示：让「数据不会保存」这件事在界面上说清楚，而不是等用户发现丢了 */
 export function sessionBadge(user: SessionUser | null): string {
   if (!user) return '';
-  if (user.guest) return '游客试用 · 数据不入库';
+  if (user.guest) return '游客试用 · 数据已保存';
   if (user.readOnly) return '只读账号';
   return '';
 }

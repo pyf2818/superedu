@@ -60,7 +60,10 @@
           @remove-row="removeRow"
         />
       </template>
-      <template v-else-if="view && (view.kind === 'doc' || view.kind === 'text' || view.kind === 'html')">
+      <template v-else-if="view?.kind === 'doc'">
+        <WordEditor :text="view.text ?? ''" @edit="setText" />
+      </template>
+      <template v-else-if="view && (view.kind === 'text' || view.kind === 'html')">
         <TextEditor :text="view.text ?? ''" :kind="view.kind" :preview-url="previewUrl" @edit="setText" />
       </template>
       <EditorEmpty v-else :docs="filtered" :busy="saving" @open="choose" @upload="emit('upload', $event)" />
@@ -74,6 +77,7 @@ import type { useDocEditor } from '../../composables/useDocEditor.ts';
 import { artifactUrl } from '../../../../app/api-client.ts';
 import SheetEditor from './SheetEditor.vue';
 import TextEditor from './TextEditor.vue';
+import WordEditor from './WordEditor.vue';
 import EditorEmpty from './EditorEmpty.vue';
 
 type DocEditor = ReturnType<typeof useDocEditor>;
@@ -150,7 +154,7 @@ function choose(name: string): void {
 .ed__pick:hover, .ed__pick--on { border-color: var(--color-primary); color: var(--color-primary); }
 .ed__count { font-family: var(--font-family-mono); color: var(--color-text-tertiary); }
 .ed__pop {
-  position: absolute; z-index: 20; top: 30px; left: 0; width: 340px; max-height: 340px; display: flex; flex-direction: column;
+  position: absolute; z-index: var(--z-dropdown, 100); top: 30px; left: 0; width: min(340px, 100%); max-height: 340px; display: flex; flex-direction: column;
   border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-bg-elevated); box-shadow: var(--shadow-pop);
 }
 .ed__search { margin: 8px; height: 28px; padding: 0 10px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-text-primary); font-size: var(--font-size-xs); }
@@ -167,10 +171,18 @@ function choose(name: string): void {
 .ed__none { margin: 0; padding: 4px 14px 12px; font-size: 11px; color: var(--color-text-tertiary); }
 .ed__hint { font-size: 11px; color: var(--color-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed__error { margin: 0; padding: 6px var(--space-4); background: var(--color-code-bg); color: var(--color-danger); font-size: 11px; }
-.ed__body { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.ed__body { min-height: 0; overflow: hidden; display: flex; flex-direction: column; container-type: inline-size; }
 .ed__loading { margin: var(--space-4); font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .ed__empty { padding: var(--space-6) var(--space-5); overflow-y: auto; }
 .ed__emptyTitle { margin: 0 0 6px; font-size: var(--font-size-sm); color: var(--color-text-primary); }
 .ed__emptyHint { margin: 0 0 var(--space-4); font-size: var(--font-size-xs); line-height: 1.7; color: var(--color-text-tertiary); }
 .ed__recent { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+
+/* 精简说明、把空间留给编辑器 */
+.ed__hint { display: none; }
+.ed__head { padding: 6px 10px; }
+.ed__meta { display: none; }
+.ed__bar { padding: 4px 10px; }
+.ed { padding: 0; }
+.ed__body { min-height: 0; flex: 1; }
 </style>

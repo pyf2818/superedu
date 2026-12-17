@@ -1,4 +1,6 @@
 /** 元信息路由：健康检查、工具清单、模型清单（前端设置页直接消费） */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { CapabilityCatalog, RiskLevel } from '../../../../packages/sdk/src/index.ts';
 import type { Router } from '../http/router.ts';
 import { sendJson } from '../http/respond.ts';
@@ -8,6 +10,16 @@ import type { KnowledgeService } from '../kb/service.ts';
 import { probeBrowser } from '../../../../agent-runtime/src/tools/browser/cdp.ts';
 import { isAgentPlatform, profileNote, profileOf } from '../../../../agent-runtime/src/tools/profiles.ts';
 import { computerAgentStatus } from '../channels/computer.ts';
+
+/** 版本号：从根 package.json 读一次，健康检查对外报版本但不回显任何本机路径 */
+const API_VERSION: string = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8')) as { version?: string };
+    return pkg.version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+})();
 
 /** 审批分级（与 policy/levels.ts 同源口径）：面板解释「为什么要先问我」时直接引用 */
 const LEVELS: Array<{ level: RiskLevel; label: string; confirm: boolean }> = [
@@ -40,10 +52,12 @@ export function registerMetaRoutes(
 ): void {
   router.get('/api/v1/health', ({ res }) => {
     const model = runtime.modelState();
+    // 健康检查是公开接口：只回「活着 + 版本 + 能力就绪」这类事实，
+    // 不回显工作区绝对路径（那是部署细节，泄露出去等于把本机目录结构写给任何能访问接口的人）
     sendJson(res, 200, {
       ok: true,
+      version: API_VERSION,
       uptimeSeconds: Math.round(process.uptime()),
-      workspace: runtime.workspaceRoot,
       model: model.label,
       // 只报「有没有可用模型」这一件事实：界面据此决定放不放行，而不是靠猜
       modelState: { ready: model.ready, label: model.label, hint: model.hint },
@@ -51,7 +65,7 @@ export function registerMetaRoutes(
     });
   }, { public: true });
 
-  // 工作区标签：游客看到的是自己的试用沙箱路径，不能让它显示成主工作区（那是两套数据）
+  // 工作区标签：按调用者真实落盘目录给出，游客看到的也是自己的目录，不能含糊成主工作区
   router.get('/api/v1/meta/workspace', ({ res, identity }) => {
     sendJson(res, 200, {
       workspace: workspaceOf ? workspaceOf(identity) : runtime.workspaceRoot,

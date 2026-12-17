@@ -6,20 +6,29 @@
 <template>
   <AgentChat
     title="办公 Agent"
+    @profile="openMind('office')"
     subtitle="文件编辑 · 表格核对 · 公文起草"
     initial="办"
     :centered="!started"
-    :follow="task.state.events.length"
+    :follow="task.state.events.length + task.state.output.length"
     drawer-available
-    drawer-width="clamp(380px, 46%, 760px)"
+    :drawer-initial="560"
+    drawer-storage-key="superedu:office-drawer-width"
     v-model:drawer-open="drawerOpen"
     drawer-title="文件编辑器"
   >
     <template #actions>
       <AppTag v-if="started" :tone="statusTone">{{ statusLabel }}</AppTag>
       <AppButton v-if="active" size="sm" variant="ghost" @click="task.cancel()">停止</AppButton>
-      <AppButton v-if="started" size="sm" variant="ghost" @click="newChat">新对话</AppButton>
     </template>
+
+    <!-- 错误条固定在正文顶部：提交失败、断线都在这里露出来，不随欢迎页/对话切换消失 -->
+    <AgentErrorBar
+      :message="task.state.error || task.state.streamError"
+      :reconnectable="Boolean(task.state.streamError)"
+      :busy="active"
+      @reconnect="task.reconnect()"
+    />
 
     <AgentStage
       v-if="!started"
@@ -31,13 +40,14 @@
     />
 
     <template v-else>
-      <AgentThread :input="thread" @preview="openArtifact" @download="download" />
+      <AgentThread :busy="active" :input="thread" :actions="threadActions.actions" v-on="threadActions.on" @preview="openArtifact" @download="download" />
       <AgentApprovalCard v-if="task.state.approval" :approval="task.state.approval" @decide="task.decide" />
-      <p v-if="runline" class="runline"><span class="runline__dot" />{{ runline }}</p>
     </template>
 
     <template #composer>
       <AgentComposer
+        agent-id="office"
+        @open-builder="openBuilder('office', $event)"
         ref="composer"
         :model="modelLabel"
         :workspace="workspace"
@@ -78,12 +88,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import {
-  AgentApprovalCard, AgentChat, AgentComposer, AgentStage, AgentThread,
-  AppButton, AppIcon, AppTag, runningLabel, type StageSuggestion, type TranscriptInput,
-  useCapabilityCatalog,
+  AgentApprovalCard, AgentChat, AgentComposer, AgentErrorBar, AgentStage, AgentThread,
+  AppButton, AppIcon, AppTag, type TranscriptInput,
+  useCapabilityCatalog, openBuilder, openMind,
 } from '@superedu/ui';
 import type { ArtifactRef } from '@superedu/sdk';
 import {
@@ -94,21 +104,19 @@ import {
 /** 每个 Agent 的内核相同：工具、通道、分级都来自这份目录 */
 const { catalog: capabilities, error: capabilityError } = useCapabilityCatalog(() => fetchCapabilities('office'));
 import { useAgentTask } from '../../shared/useAgentTask.ts';
+import { useThreadActions } from '../../shared/thread-actions.ts';
 import EditorPanel from './components/editor/EditorPanel.vue';
 import { useDocEditor } from './composables/useDocEditor.ts';
+import { PLACEHOLDER, SUGGESTIONS, TAGLINE } from './copy.ts';
 
-const TAGLINE = '表格汇总、两表比对、公文起草都在本机工作区里完成：能读源表、能改文件，对外提交前一定先问你。';
-const PLACEHOLDER = '例如：按班级汇总技能大赛报名表总分，并核对这份表能不能直接用于报送';
-
-const SUGGESTIONS: StageSuggestion[] = [
-  { label: '汇总报名表总分并核对能否报送', prompt: '按班级汇总技能大赛报名表的总分，并核对这份表能不能直接用于报送', icon: 'chart' },
-  { label: '两表比对，找出只在一张表里的记录', prompt: '把实训成绩汇总表和技能大赛报名表按班级做比对，列出只在其中一张表出现的记录', icon: 'grid' },
-  { label: '起草技能大赛报名通知', prompt: '起草一份关于技能大赛报名的通知，说明对象、时间、材料与联系人', icon: 'clipboard' },
-  { label: '把汇总结果报送教务处（需确认）', prompt: '把技能大赛报名汇总结果报送教务处，并生成一份报送说明', icon: 'shield' },
-];
 
 const route = useRoute();
+const router = useRouter();
 const task = useAgentTask();
+// 正文动作条：重试 / 存素材 / 分支（办公页本身就在创作台，不重复给「送进创作台」）
+const threadActions = useThreadActions({ push: (to) => router.push(to), studioPath: '',
+  promptOf: () => lastPrompt.value || (task.turns.value.at(-1)?.prompt ?? ''),
+  retry: () => void task.start({ platform: 'office', prompt: lastPrompt.value, kbBaseIds: [], sandbox: sandbox.value, attachments: selected.value ? [selected.value] : [] }) });
 const editor = useDocEditor();
 const { refresh: refreshDocs, open: openDoc } = editor;
 const files = ref<InputFile[]>([]);
@@ -118,10 +126,12 @@ const modelLabel = ref('');
 const sandbox = ref<'read-only' | 'workspace-write'>('workspace-write');
 const lastPrompt = ref('');
 const drawerOpen = ref(false);
-const composer = ref<{ fill: (text: string) => void } | null>(null);
+const composer = ref<{ fill: (text: string) => void; clear: () => void } | null>(null);
 
 const started = computed(() => Boolean(task.state.taskId));
-const active = computed(() => task.state.busy || task.state.status === 'running' || task.state.status === 'awaiting_approval');
+const active = computed(() => task.state.busy || task.state.status === 'running' || task.state.status === 'awaiting_approval'
+  // 已提交、事件还没来：算作在跑，界面给出「正在思考」而不是静默
+  || (Boolean(task.state.taskId) && task.state.status === 'created'));
 
 const statusLabel = computed(() => {
   const map: Record<string, string> = {
@@ -145,7 +155,7 @@ const stageText = computed(() => {
 });
 
 const thread = computed<TranscriptInput>(() => ({
-  prompt: lastPrompt.value,
+  prompt: lastPrompt.value || (task.turns.value.at(-1)?.prompt ?? ''),
   output: task.state.output,
   summary: task.state.summary,
   events: task.state.events,
@@ -156,8 +166,11 @@ const thread = computed<TranscriptInput>(() => ({
   error: task.state.error,
   busy: active.value,
   stage: stageText.value,
+  // 多轮对话：按轮次切片，避免第二轮的输出混进第一轮、一直往下堆
+  turns: task.slices(),
 }));
-const runline = computed(() => (active.value ? runningLabel(thread.value) : ''));
+// 顶栏「新对话」清空任务后，本页的局部草稿状态跟着归零（控制器只在当前 Agent 页响应）
+watch(() => task.state.taskId, (id) => { if (!id) lastPrompt.value = ''; });
 
 /** 新产物落盘后清单与当前文件跟着刷新：否则会出现「刚生成却看不到」 */
 watch(() => task.state.artifacts.length, async (now, before) => {
@@ -171,22 +184,25 @@ function fill(text: string): void {
   composer.value?.fill(text);
 }
 
-function onSubmit(payload: { prompt: string; sandbox: 'read-only' | 'workspace-write' }): void {
+function onSubmit(payload: { prompt: string; sandbox: 'read-only' | 'workspace-write'; reasoningEffort?: 'low' | 'medium' | 'high' }): void {
   if (!payload.prompt.trim()) return;
   sandbox.value = payload.sandbox;
   lastPrompt.value = payload.prompt;
-  void task.start({
-    platform: 'office',
-    prompt: payload.prompt,
-    attachments: selected.value ? [selected.value] : [],
-    kbBaseIds: [],
-    sandbox: payload.sandbox,
+  // 已有任务 = 追问：走服务端续跑，不清空既有对话；新会话才 start
+  const isFollowUp = Boolean(task.state.taskId);
+  void (isFollowUp
+    ? task.followUp(payload.prompt, payload.reasoningEffort)
+    : task.start({
+        platform: 'office',
+        prompt: payload.prompt,
+        attachments: selected.value ? [selected.value] : [],
+        kbBaseIds: [],
+        sandbox: payload.sandbox,
+      })
+  ).then((ok) => {
+    // 提交成功后才收走草稿；失败保留原文，错误条露出原因
+    if (ok) composer.value?.clear();
   });
-}
-
-function newChat(): void {
-  task.reset();
-  lastPrompt.value = '';
 }
 
 /** 点对话里的产物 = 在右侧打开它：办公的下一步几乎总是「改这份文件」 */
@@ -226,6 +242,13 @@ async function upload(payload: { name: string; text: string }): Promise<void> {
   }
 }
 
+// 点工作伙伴带 ?new=1 过来：原地开新会话（上一段先归档进工作空间），同路径换 query 也要生效
+watch(() => route.query.new, (flag) => {
+  if (flag !== '1') return;
+  task.newChat();
+  void router.replace({ query: { ...route.query, new: undefined } });
+}, { immediate: true });
+
 onMounted(async () => {
   const initial = typeof route.query.prompt === 'string' ? route.query.prompt : '';
   if (initial) composer.value?.fill(initial);
@@ -238,7 +261,7 @@ onMounted(async () => {
     await openDoc(target).catch(() => undefined);
   }
   /** 宽屏默认摊开编辑器（办公的核心动作是改文件）；窄屏先收起，别一进来就用浮层盖住对话 */
-  if (!target) drawerOpen.value = window.innerWidth >= 1120;
+  if (!target) drawerOpen.value = window.matchMedia('(min-width: 1120px)').matches;
   try {
     const info = await fetchWorkspace();
     workspace.value = info.workspace;
@@ -253,15 +276,10 @@ onMounted(async () => {
   }
 });
 
-onBeforeUnmount(() => task.dispose());
-
 void upload;
 </script>
 
 <style scoped>
-.runline { display: flex; align-items: center; gap: 8px; max-width: 760px; margin: 0 auto; padding: 6px 0 2px; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
-.runline__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); animation: pulse 1.1s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: .3; } }
 
 .picker { display: grid; gap: 2px; }
 .picker__head { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }

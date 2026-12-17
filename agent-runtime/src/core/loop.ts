@@ -16,6 +16,8 @@ import type { RuntimePlanStep, TaskInput } from './types.ts';
 import { newRunState, type RunStateStore } from './run-state.ts';
 import { executeSteps, finalize, resumeTask } from './execute.ts';
 import { dispatchTeam, teamView, teamWanted } from './subagents.ts';
+import { isDirectQuestion, isLightGreeting } from './greeting.ts';
+import { platformBrief } from './context.ts';
 
 export interface LoopDeps {
   taskId: string;
@@ -38,7 +40,27 @@ export async function runTask(deps: LoopDeps, runs: RunStateStore): Promise<Loop
   const emit = (event: AgentEvent): void => { events.emit(taskId, event); };
 
   deps.onStatus('running');
+
+  // 简单问候／概念疑问：不规划、不挂工具、不派团队，单轮直答即可。
+  // study 平台例外：助学「求讲解」按产品设计要产出可视化讲解，必须走完整流程（评测 ng-04 把关）
+  if (isLightGreeting(input.prompt)) return answerGreeting(deps, runs, 'greeting');
+  if (input.platform !== 'study' && isDirectQuestion(input.prompt)) return answerGreeting(deps, runs, 'question');
+
   emit({ type: 'thinking.hint', taskId, stage: '规划任务步骤' });
+  // 规划阶段模型可能在生成完整 JSON 前耗很久：节流转发少量进度摘要，让用户看到「正在写计划」而不是空白等待。
+  // 不把每个 token 都发成事件（会让前端 events 数组暴涨、filter 变慢），最多 4 条、每 300ms 一条。
+  let planPreview = '';
+  let lastHintAt = 0;
+  let hintCount = 0;
+  const onPlanDelta = (text: string): void => {
+    planPreview = (planPreview + text).replace(/\s+/g, ' ').slice(0, 60);
+    const now = Date.now();
+    if (hintCount < 4 && now - lastHintAt >= 300 && planPreview.length >= 8) {
+      lastHintAt = now;
+      hintCount += 1;
+      emit({ type: 'thinking.hint', taskId, stage: '规划中：' + planPreview + '…' });
+    }
+  };
   let steps: RuntimePlanStep[];
   try {
     steps = (await planWithModel({
@@ -46,6 +68,7 @@ export async function runTask(deps: LoopDeps, runs: RunStateStore): Promise<Loop
       capability: 'reasoning.long',
       input,
       maxSteps: input.maxSteps,
+      onDelta: onPlanDelta,
     })).steps;
   } catch (err) {
     const error = err instanceof AgentModelError ? err : new AgentModelError('model_error', err instanceof Error ? err.message : String(err), '', true);
@@ -113,8 +136,24 @@ export async function continueTask(deps: LoopDeps, runs: RunStateStore, prompt: 
   const followUpInput: TaskInput = { ...input, prompt: text };
   state.input = followUpInput;
 
+  // 追问也可能是寒暄／问 Agent 本身／概念疑问：同样单轮直答，不重新规划、不挂工具、不派团队
+  if (isLightGreeting(text)) return answerLight(deps, state, text, 'greeting');
+  if (input.platform !== 'study' && isDirectQuestion(text)) return answerLight(deps, state, text, 'question');
+
   deps.onStatus('running');
   emit({ type: 'thinking.hint', taskId, stage: '规划追问步骤' });
+  let planPreview = '';
+  let lastHintAt = 0;
+  let hintCount = 0;
+  const onFollowUpDelta = (text: string): void => {
+    planPreview = (planPreview + text).replace(/\s+/g, ' ').slice(0, 60);
+    const now = Date.now();
+    if (hintCount < 8 && now - lastHintAt >= 300 && planPreview.length >= 8) {
+      lastHintAt = now;
+      hintCount += 1;
+      emit({ type: 'thinking.hint', taskId, stage: '规划追问中：' + planPreview + '…' });
+    }
+  };
   let planned: RuntimePlanStep[];
   try {
     planned = (await planWithModel({
@@ -124,6 +163,7 @@ export async function continueTask(deps: LoopDeps, runs: RunStateStore, prompt: 
       maxSteps: input.maxSteps,
       history: state.parentHistory,
       followUp: text,
+      onDelta: onFollowUpDelta,
     })).steps;
   } catch (err) {
     const error = err instanceof AgentModelError ? err : new AgentModelError('model_error', err instanceof Error ? err.message : String(err), '', true);
@@ -148,3 +188,86 @@ export async function continueTask(deps: LoopDeps, runs: RunStateStore, prompt: 
 }
 
 export { resumeTask };
+
+/** 单轮直答的两种口吻：问候＝一两句寒暄；疑问＝正常回答问题本身 */
+type LightKind = 'greeting' | 'question';
+
+/** 每种口吻的系统提示与模型偏好 */
+const LIGHT_MODE = {
+  greeting: {
+    prefer: 'fast.chat',
+    maxTokens: 400,
+    hint: '用户只是简单问候、寒暄，或在问你本身（身份、能力、来历）：用一两句自然、友好地回应即可；不要列计划、不要调用任何工具、不要假设用户有任务。',
+  },
+  question: {
+    prefer: 'reasoning.long',
+    maxTokens: 1200,
+    hint: '用户在提问：直接、准确地回答，可举例或分点；不要列执行计划、不要调用工具、不要假设用户要你产出文件。如果回答需要查资料或操作设备，就直说需要什么，不要编造。',
+  },
+} as const;
+
+/**
+ * 单轮直答：一句问候或一个概念疑问只值得一次无工具的模型调用。
+ * 仍然走 task.started / token / task.completed 事件与状态流转，前端无需特判。
+ */
+async function answerGreeting(deps: LoopDeps, runs: RunStateStore, kind: LightKind): Promise<LoopOutcome> {
+  const { taskId, input, events } = deps;
+  const emit = (event: AgentEvent): void => { events.emit(taskId, event); };
+  const steps: RuntimePlanStep[] = [{
+    id: 's1',
+    title: kind === 'question' ? '直接回答' : '直接回应',
+    acceptance: kind === 'question' ? '准确回答问题本身' : '简短自然地回应问候',
+    status: 'doing',
+    kind: 'reason',
+  }];
+  emit({ type: 'task.started', taskId, platform: input.platform, plan: steps });
+  const state = newRunState(deps, input, steps);
+  runs.set(taskId, state);
+  return answerLight(deps, state, input.prompt, kind);
+}
+
+/**
+ * 轻量直答的共用体：无工具、单轮模型调用，答完即收尾。
+ * 首问（answerGreeting）与追问（continueTask 里命中寒暄／疑问）都走这里。
+ */
+async function answerLight(deps: LoopDeps, state: ReturnType<typeof newRunState>, question: string, kind: LightKind): Promise<LoopOutcome> {
+  const { taskId, input, events } = deps;
+  const emit = (event: AgentEvent): void => { events.emit(taskId, event); };
+  const fail = (error: AgentModelError): LoopOutcome => {
+    emit({ type: 'task.failed', taskId, code: error.code, message: error.message, retriable: error.retriable });
+    deps.onStatus('failed', []);
+    return { status: 'failed', artifacts: [], summary: error.message, revisions: [] };
+  };
+  const mode = LIGHT_MODE[kind];
+  const fallback = mode.prefer === 'fast.chat' ? 'reasoning.long' : 'fast.chat';
+  const provider = deps.router.pick(mode.prefer) ?? deps.router.pick(fallback);
+  if (!provider) return fail(new AgentModelError('model_required', '未配置可用模型，无法回应', '检查模型配置后重试', true));
+  const capability = provider.capabilities.includes(mode.prefer) ? mode.prefer : provider.capabilities[0] ?? mode.prefer;
+
+  const messages = [
+    {
+      role: 'system' as const,
+      content: [...platformBrief(input.platform), '', mode.hint].join('\n'),
+    },
+    ...state.parentHistory,
+    { role: 'user' as const, content: question },
+  ];
+  let answer = '';
+  let failure = '';
+  for await (const chunk of provider.stream({ capability, messages, tools: [], maxOutputTokens: mode.maxTokens, reasoningEffort: 'low' })) {
+    if (chunk.type === 'delta') {
+      answer += chunk.text;
+      state.tokens += Math.ceil(chunk.text.length / 2);
+      emit({ type: 'token', taskId, delta: chunk.text });
+    } else if (chunk.type === 'done' && chunk.reason === 'error') {
+      failure = chunk.message ?? '模型调用失败';
+    }
+  }
+  if (failure) return fail(new AgentModelError('model_error', '模型调用失败：' + failure, '检查模型服务与密钥后重试', true));
+  state.parentHistory.push({ role: 'assistant', content: answer });
+
+  state.steps.forEach((step) => { step.status = 'done'; });
+  state.cursor = state.steps.length;
+  emit({ type: 'plan.updated', taskId, steps: state.steps });
+  return finalize(deps, state);
+}

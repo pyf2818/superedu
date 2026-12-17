@@ -129,7 +129,20 @@ export interface ProtocolContext {
   /** 当前任务号：交互类工具（AskUserQuestion）要按任务找挂起中的问题 */
   taskId?: string;
   permissionMode: 'default' | 'plan' | 'bypass';
+  /** 内层工具调用执行器：由内核执行路径注入（结构化类型，避免协议层反向依赖内核实现）。
+   * REPL 的 tools.call 优先走它，让内层调用绕不开风险分级与审批门禁 */
+  innerToolRunner?: InnerToolRunner;
 }
+
+/** 内层工具调用返回形状：与内核 ToolResult 的核心字段对齐，协议层不引内核实现 */
+export interface InnerToolRunnerResult {
+  ok: boolean;
+  digest: string;
+  data?: unknown;
+  error?: string;
+}
+
+export type InnerToolRunner = (name: string, args: Record<string, unknown>) => Promise<InnerToolRunnerResult>;
 
 export interface ToolResult<T = unknown> {
   data: T;

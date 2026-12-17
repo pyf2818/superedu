@@ -5,7 +5,7 @@ import { asString, readBody, sendJson } from '../http/respond.ts';
 import { scopedOrReject } from '../http/identity.ts';
 import { readSecrets, viewerOf, writeSecrets } from './settings-prefs.ts';
 import {
-  newProviderId, normalizeBase, providerKeyOf, providerKindOf, providerSecretKey, providerView,
+  modelCapabilityOf, newProviderId, normalizeBase, providerKeyOf, providerKindOf, providerSecretKey, providerView,
   pullModels, readProviders, writeProviders,
   type ProviderRecord,
 } from './settings-providers-store.ts';
@@ -129,6 +129,10 @@ export function registerProviderRoutes(router: Router, workspaceRoot: string, au
       return;
     }
     model.enabled = body.enabled !== false;
+    // 能力位与启用状态同一条路由改：前端一个下拉、一次 PATCH
+    if (body.capability !== undefined) {
+      model.capability = modelCapabilityOf(body.capability);
+    }
     writeProviders(workspaceRoot, viewer.userId, items);
     sendJson(ctx.res, 200, { item: providerView(record, workspaceRoot, viewer.userId) });
   });

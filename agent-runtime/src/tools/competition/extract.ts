@@ -27,6 +27,11 @@ export interface RawSource {
   lastStatus?: 'ok' | 'failed' | 'never';
   lastError?: string;
   nodeCount?: number;
+  /** 上次采集抓到的完整正文规模（正文落独立文件，state.json 不存全文） */
+  contentChars?: number;
+  contentAt?: string;
+  /** 上次采集一共抓了几页（源页面 + 同站跟进页） */
+  pagesFetched?: number;
 }
 
 export interface Attachment {

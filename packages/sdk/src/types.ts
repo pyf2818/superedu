@@ -1,6 +1,6 @@
 /** 平台公共领域类型：与后端契约对齐，前后端共享同一份定义 */
 
-export type Platform = 'teaching' | 'office' | 'competition' | 'study';
+export type Platform = 'teaching' | 'office' | 'competition' | 'study' | 'general';
 export type UserRole = 'teacher' | 'student' | 'org_admin' | 'auditor';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ReasoningEffort = 'low' | 'medium' | 'high';
@@ -53,7 +53,7 @@ export interface SessionUser {
   avatarUrl?: string;
   /** 只读账号（访客/演示）：写操作在服务端统一入口被拒 */
   readOnly?: boolean;
-  /** 游客试用会话：可写，但只落在试用沙箱，正式库不落数据 */
+  /** 游客试用会话：可写，数据落在固定游客账号的工作区（与正式账号同库、持久保存） */
   guest?: boolean;
   trialId?: string;
 }
@@ -122,7 +122,7 @@ export interface CapabilityCatalog {
   groups: CapabilityGroup[];
   total: number;
   /** 这份目录属于哪个 Agent：同一内核按任务给不同工具集，前端只传 platform，不新开页面 */
-  platform?: 'teaching' | 'office' | 'competition' | 'study';
+  platform?: 'teaching' | 'office' | 'competition' | 'study' | 'general';
   profile?: { key: string; label: string; task: string; note: string };
   channel: CapabilityChannel;
   levels: Array<{ level: RiskLevel; label: string; confirm: boolean }>;

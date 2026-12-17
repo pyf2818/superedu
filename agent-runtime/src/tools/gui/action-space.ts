@@ -53,6 +53,8 @@ export function actionPrompt(): string {
     ...lines,
     '规则：控件可以给句柄（形如 g3-e2），也可以给 target 文案（如 "姓名"、"报名表提交"）；文案会按语义定位，定位失败或命中多个会返回 no_match / ambiguous；',
     '句柄失效会返回 stale_handle，请重新观察后再决定；敏感字段（口令/验证码）一律不代填，定位到也会被拒；',
+    '提交类控件（提交/申报/报名/确认/支付）不能用 click 绕过人工确认，必须用 submit 动作；click 命中会被拒（needs_approval_submit）；',
+    'navigate 只认白名单内的网址，白名单外会被拒（site_not_allowed）；',
     'L3 动作会被拦截并要求人工确认，不要试图绕过；拿到结果再决定下一步，不要臆测页面内容。',
   ].join('\n');
 }

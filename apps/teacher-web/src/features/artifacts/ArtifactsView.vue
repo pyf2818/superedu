@@ -95,7 +95,7 @@ onMounted(() => { load(); });
 .grid { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.3fr); gap: var(--space-4); align-items: start; }
 .row { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-2); flex-wrap: wrap; }
 .field { padding: var(--space-2); font-size: var(--font-size-sm); border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); }
+  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); }
 .field:first-child { flex: 1; min-width: 140px; }
 .list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .item { border: 1px solid var(--color-border); border-radius: var(--radius-sm); }

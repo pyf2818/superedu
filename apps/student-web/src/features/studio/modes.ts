@@ -6,7 +6,7 @@
 import type { IconName, StageSuggestion } from '@superedu/ui';
 
 export interface StudioMode {
-  key: 'qa' | 'visual' | 'material' | 'quiz';
+  key: 'qa' | 'visual' | 'material' | 'quiz' | 'plan';
   label: string;
   icon: IconName;
   tagline: string;
@@ -57,6 +57,17 @@ export const STUDIO_MODES: StudioMode[] = [
     suggestions: [
       { label: '出两道变式题', prompt: '围绕刚才讲的内容出 2 道同类变式题，我做完再逐题讲评', icon: 'shield' },
       { label: '按我的错题再练', prompt: '根据我之前的错题出 2 道同类题，检验我是不是真的会了', icon: 'clipboard' },
+    ],
+  },
+  {
+    key: 'plan',
+    label: '学习规划',
+    icon: 'chart',
+    tagline: '按你的错题与学习记录排今天的学习顺序：先补哪个知识点、各花多久、每个点配一道自测。',
+    placeholder: '例如：按我最近的错题，安排今晚 1 小时先补什么',
+    suggestions: [
+      { label: '今天先学什么', prompt: '结合我的错题与学习记录，安排今天的学习顺序：先补哪一个知识点、各花多久、每个点配 1 道自测题', icon: 'chart' },
+      { label: '复习我的薄弱点', prompt: '根据我的薄弱知识点，给我一份 3 天复习计划，并说明每天的检验方式', icon: 'clipboard' },
     ],
   },
 ];

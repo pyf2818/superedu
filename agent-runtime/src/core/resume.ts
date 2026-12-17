@@ -25,6 +25,7 @@ export function rebuildRunState(deps: LoopDeps, checkpoint: Checkpoint, sandbox:
     platform: checkpoint.input.platform,
     user: checkpoint.input.user,
     kbBaseIds: checkpoint.input.kbBaseIds,
+    execMode: checkpoint.input.execMode ?? 'semi',
     sessionApprovals: new Set<string>(),
     unlockedTools: new Set<string>(),
     revisionCounts: new Map<string, number>(),

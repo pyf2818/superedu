@@ -10,14 +10,23 @@ export interface EventBus {
   log(taskId: string): Frame[];
 }
 
+/** 内存里每个任务最多留多少帧：超出丢最旧的。落盘副本（frames.jsonl）才是完整回放来源 */
+const MAX_MEMORY_FRAMES = 2000;
+
 export function createEventBus(): EventBus {
   const logs = new Map<string, Frame[]>();
   const listeners = new Map<string, Set<Listener>>();
+  // 帧序号单独记：内存日志会裁剪，不能拿数组长度当序号（否则裁剪后序号会重复）
+  const seqs = new Map<string, number>();
   return {
     emit(taskId, event) {
       const log = logs.get(taskId) ?? [];
-      const frame: Frame = { seq: log.length + 1, event };
+      const seq = (seqs.get(taskId) ?? 0) + 1;
+      seqs.set(taskId, seq);
+      const frame: Frame = { seq, event };
       log.push(frame);
+      // 帧数无上限时内存会随 token 增量线性涨：只留最近一段，完整回放走落盘
+      if (log.length > MAX_MEMORY_FRAMES) log.splice(0, log.length - MAX_MEMORY_FRAMES);
       logs.set(taskId, log);
       for (const listener of listeners.get(taskId) ?? []) listener(frame);
       return frame;

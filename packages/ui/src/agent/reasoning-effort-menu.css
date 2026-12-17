@@ -1,0 +1,25 @@
+/* 推理强度入口：与模型胶囊并排的独立按钮 + 三档下拉 */
+.effort-wrap { position: relative; display: inline-flex; }
+.effort {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px;
+  border: 1px solid var(--color-border); border-radius: var(--radius-full);
+  background: var(--color-bg-elevated); color: var(--color-text-secondary); font-size: 11px; cursor: pointer;
+}
+.effort:hover, .effort.is-open { border-color: var(--color-border-strong); color: var(--color-text-primary); }
+.effort__caret { opacity: .55; }
+.effort__lvl { color: var(--color-accent); font-weight: var(--font-weight-medium); }
+.effort-menu {
+  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 40;
+  display: flex; flex-direction: column; gap: 2px; width: 212px; padding: 6px;
+  background: var(--color-bg-elevated); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); box-shadow: var(--shadow-pop);
+}
+.effort-menu__item {
+  display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; text-align: left;
+  border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer;
+}
+.effort-menu__item:hover { background: var(--color-tint); }
+.effort-menu__item.is-on { background: var(--color-primary-soft); }
+.effort-menu__label { font-size: 12px; color: var(--color-text-primary); }
+.effort-menu__item.is-on .effort-menu__label { color: var(--color-primary); font-weight: var(--font-weight-medium); }
+.effort-menu__hint { font-size: 11px; color: var(--color-text-tertiary); }

@@ -113,9 +113,28 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
     tasks.set(taskId, snapshot);
     store.append('tasks', { taskId, event: 'submitted', input });
     // 事件帧落盘：内存日志随进程消失，落盘后「任务回放」在服务重启后依然可用（也是审计的原始素材）
+    // token 增量是帧里最密的一段（一个 token 一帧），逐帧同步写盘会把事件循环拖住：
+    // 这里先攒成一段，遇到非 token 帧或任务收尾时合并落一帧，回放出来的正文完全一致。
+    let pendingTokens = '';
+    let pendingSeq = 0;
+    const flushTokens = (): void => {
+      if (!pendingTokens) return;
+      store.append('frames', { taskId, seq: pendingSeq, at: Date.now(), event: { type: 'token', taskId, delta: pendingTokens } });
+      pendingTokens = '';
+      pendingSeq = 0;
+    };
     const keepFrames = events.subscribe(taskId, (frame) => {
+      const event = frame.event as { type?: string; delta?: unknown };
+      if (event?.type === 'token') {
+        if (!pendingSeq) pendingSeq = frame.seq;
+        pendingTokens += typeof event.delta === 'string' ? event.delta : '';
+        applyPlanEvent(snapshot, frame.event);
+        return;
+      }
+      flushTokens();
       store.append('frames', { taskId, seq: frame.seq, at: Date.now(), event: frame.event });
       applyPlanEvent(snapshot, frame.event);
+      if (event?.type === 'task.completed' || event?.type === 'task.failed') flushTokens();
     });
     void keepFrames; // 订阅常驻：任务结束后不解除，回放/审计要用
     // 记忆注入：项目记忆（文件事实） + 该用户长期记忆命中 + 同类任务经验；每次任务现算，不缓存陈旧提示
@@ -148,7 +167,9 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
   function continueRun(taskId: string, prompt: string): { ok: boolean; error?: string } {
     const snapshot = tasks.get(taskId);
     if (!snapshot) return { ok: false, error: 'not_found' };
-    if (cancelled.has(taskId)) return { ok: false, error: 'cancelled' };
+    // 终止 ≠ 永久禁止续跑：用户点「继续接上上下文窗口完成任务」时要能接着跑。
+    // 取消只是打断当前执行（cancelled 在 cancel 时置位），续跑即解除取消标记。
+    cancelled.delete(taskId);
     const state = runs.get(taskId);
     if (!state) return { ok: false, error: 'no_state' };
     const text = prompt.trim();
@@ -176,7 +197,8 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
    * 找不到检查点就是 not_found；已经收尾的任务不恢复（没有活可干）。
    */
   function resumeRun(taskId: string): { ok: boolean; error?: string } {
-    if (cancelled.has(taskId)) return { ok: false, error: 'cancelled' };
+    // 终止后仍可断点恢复：取消只是打断执行，检查点里还有活就接着跑
+    cancelled.delete(taskId);
     const checkpoint = checkpoints.load(taskId);
     if (!checkpoint) return { ok: false, error: 'not_found' };
     if (!resumableCheckpoint(checkpoint)) return { ok: false, error: 'already_finished' };

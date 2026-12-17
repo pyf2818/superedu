@@ -42,11 +42,13 @@ function handle(req: IncomingMessage, res: ServerResponse): void {
   app.router
     .handle(req, res)
     .then((matched) => {
-      if (!matched) sendJson(res, 404, { error: 'not_found', path: req.url });
+      if (!matched) sendJson(res, 404, { error: 'not_found' });
     })
     .catch((err: unknown) => {
-      const message = err instanceof Error ? err.message : String(err);
-      if (!res.headersSent) sendJson(res, 500, { error: 'internal_error', message });
+      // 兜底（router 已统一处理绝大多数异常）：细节只进 console.error 做审计，
+      // 对外不回显内部信息（路径/JSON 原文等），避免泄漏实现细节
+      console.error('[superedu-api] 请求处理异常：' + (err instanceof Error ? (err.stack ?? err.message) : String(err)));
+      if (!res.headersSent) sendJson(res, 500, { error: 'internal_error', message: '服务内部错误，请稍后再试' });
     });
 }
 

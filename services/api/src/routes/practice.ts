@@ -99,6 +99,30 @@ export function registerPracticeRoutes(
     sendJson(res, 200, { items, count: items.length, ownerId: scope.ownerId });
   });
 
+  /** 记一条非题库错题（助学 Agent 自测里做错的题）：直接进错题本，不再依赖题库里有这道题 */
+  router.post('/api/v1/practice/wrong/custom', async ({ req, res, identity }) => {
+    const scope = practiceScope(identity, res, { role: null, ownerId: null });
+    if (!scope) return;
+    let body: Record<string, unknown>;
+    try {
+      body = await readBody(req);
+    } catch (err) {
+      sendJson(res, 400, { error: 'bad_request', message: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    try {
+      const item = service.addCustomWrong(scope.ownerId, {
+        stem: asString(body.stem),
+        knowledgePoint: asString(body.knowledgePoint),
+        answer: asStringArray(body.answer),
+        explanation: asString(body.explanation),
+      });
+      sendJson(res, 201, { item });
+    } catch (err) {
+      sendJson(res, 400, { error: 'bad_custom_wrong', message: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.get('/api/v1/practice/variants', ({ res, query }) => {
     const questionId = asString(query.get('questionId') ?? '').trim();
     if (!questionId) {

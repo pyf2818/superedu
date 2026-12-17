@@ -7,6 +7,8 @@ import type { Router } from '../http/router.ts';
 import { searchOfficial } from '../competition/search.ts';
 import { asString, readBody, sendJson } from '../http/respond.ts';
 import { COMPETITION_PRESETS } from '../competition/presets.ts';
+import { readSourceText } from '../../../../agent-runtime/src/tools/competition/store.ts';
+import { cleanPageText } from '../../../../agent-runtime/src/tools/competition/crawl.ts';
 import { getHubEvent, listHub } from '../competition/hub/index.ts';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
@@ -64,7 +66,7 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
       lastRunAt: state.lastRunAt ?? null,
       runs: state.runs.slice(-10).reverse(),
     });
-  });
+  }, { roles: ['teacher', 'org_admin'] });
 
   router.get('/api/v1/competition/presets', ({ res }) => {
     const state = readCompetitionState(workspaceRoot);
@@ -77,7 +79,7 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
         imported: taken.has(p.url.replace(/\/+$/, '')),
       })),
     });
-  });
+  }, { roles: ['teacher', 'org_admin'] });
 
   router.post('/api/v1/competition/presets/import', async ({ req, res }) => {
     let body: Record<string, unknown>;
@@ -98,12 +100,22 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
       const preset = COMPETITION_PRESETS.find((p) => p.id === id);
       if (!preset) { failed.push({ id, error: '预设不存在' }); continue; }
       if (taken.has(preset.url.replace(/\/+$/, ''))) { skipped.push(preset.name); continue; }
-      const result = addSource(workspaceRoot, { name: preset.name, kind: 'http', url: preset.url });
+      const result = await addSource(workspaceRoot, { name: preset.name, kind: 'http', url: preset.url });
       if (result.ok) { added.push(preset.name); taken.add(preset.url.replace(/\/+$/, '')); }
       else failed.push({ id, error: result.error });
     }
     sendJson(res, 200, { added, skipped, failed, total: readCompetitionState(workspaceRoot).sources.length });
-  });
+  }, { roles: ['teacher', 'org_admin'] });
+
+  // 源页面完整抓取正文：时间线节点只是证据摘录，这里给的是整页原文
+  router.get('/api/v1/competition/sources/:id/content', ({ res, params }) => {
+    const state = readCompetitionState(workspaceRoot);
+    const source = state.sources.find((s) => s.id === params.id);
+    if (!source) { sendJson(res, 404, { error: 'not_found', message: '没有这个信息源' }); return; }
+    // 读时再清洗一遍：旧采集落盘的正文里还带着站点导航/页脚，不用重采也能看到干净内容
+    const content = cleanPageText(readSourceText(workspaceRoot, source.id));
+    sendJson(res, 200, { sourceId: source.id, name: source.name, url: source.url ?? null, chars: content.length, contentAt: source.contentAt ?? null, content });
+  }, { roles: ['teacher', 'org_admin'] });
 
   router.post('/api/v1/competition/sources', async ({ req, res }) => {
     let body: Record<string, unknown>;
@@ -114,7 +126,7 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
       return;
     }
     const kind = asString(body.kind, 'http') === 'local' ? 'local' : 'http';
-    const result = addSource(workspaceRoot, {
+    const result = await addSource(workspaceRoot, {
       name: asString(body.name),
       kind,
       ...(asString(body.url) ? { url: asString(body.url).trim() } : {}),
@@ -122,7 +134,7 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
     });
     if (!result.ok) { sendJson(res, 400, { error: 'bad_source', message: result.error }); return; }
     sendJson(res, 201, { source: result.source });
-  });
+  }, { roles: ['teacher', 'org_admin'] });
 
   // 联网检索：只用公开搜索页找候选官方入口，搜到的链接仍需人工确认后再采集
   router.post('/api/v1/competition/search', async ({ req, res }) => {
@@ -143,7 +155,7 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
       return;
     }
     sendJson(res, 200, { query: term, hits: result.hits, note: result.note });
-  });
+  }, { roles: ['teacher', 'org_admin'] });
 
   router.post('/api/v1/competition/collect', async ({ req, res }) => {
     let body: Record<string, unknown> = {};
@@ -167,7 +179,7 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
       addedAttachments: result.attachments.length,
       totalNodes: state.nodes.length,
     });
-  });
+  }, { roles: ['teacher', 'org_admin'] });
 
   router.get('/api/v1/competition/timeline', ({ res }) => {
     const state = readCompetitionState(workspaceRoot);
@@ -202,7 +214,7 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
       /* 附件正文逐字抽取的奖项：每条绑定原文证据，供教师校核 */
       awards: state.awards ?? [],
     });
-  });
+  }, { roles: ['teacher', 'org_admin'] });
 
   router.post('/api/v1/competition/files', async ({ req, res }) => {
     let body: Record<string, unknown>;
@@ -235,7 +247,7 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, name), buffer);
     sendJson(res, 201, { name, size: buffer.byteLength, sha256: createHash('sha256').update(buffer).digest('hex') });
-  });
+  }, { roles: ['teacher', 'org_admin'] });
 
   router.get('/api/v1/competition/files/:name/raw', ({ res, params }) => {
     const name = basename(params.name ?? '');
@@ -247,7 +259,12 @@ export function registerCompetitionRoutes(router: Router, workspaceRoot: string)
       'content-type': mime,
       'content-length': String(buffer.byteLength),
       'content-disposition': mime.startsWith('text/') ? 'inline' : 'attachment; filename="' + encodeURIComponent(name) + '"',
+      // HTML 是抓取回来的外部内容：按仓库 HTML 出口惯例加沙箱 CSP + nosniff，防同源存储型 XSS
+      ...(extname(name).toLowerCase() === '.html' ? {
+        'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+        'X-Content-Type-Options': 'nosniff',
+      } : {}),
     });
     res.end(buffer);
-  });
+  }, { roles: ['teacher', 'org_admin'] });
 }

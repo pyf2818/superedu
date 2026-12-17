@@ -3,7 +3,7 @@
   <AppPage title="我的知识库" subtitle="课程资料、讲义与标准文件；公开后学生端可检索">
     <p v-if="message" class="hint">{{ message }}</p>
     <div class="grid">
-      <BaseList :bases="bases" :active-id="activeBaseId" :busy="busy" @pick="pick" @toggle="toggle" @create="createBase" />
+      <BaseList :bases="bases" :active-id="activeBaseId" :busy="busy" @pick="pick" @toggle="toggle" @create="createBase" @remove="removeBase" />
       <DocWorkspace :active-base="activeBase" :docs="docs" :preview="preview" :busy="busy"
         @preview="preview = $event" @remove="removeDoc" @upload="upload" />
     </div>
@@ -14,7 +14,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { AppPage } from '@superedu/ui';
 import {
-  createKbBase, fetchKbBases, fetchKbDocs, removeKbDoc, setKbBaseVisibility, uploadKbDoc,
+  createKbBase, fetchKbBases, fetchKbDocs, removeKbBase, removeKbDoc, setKbBaseVisibility, uploadKbDoc,
   type KbBase, type KbDocSummary,
 } from '@superedu/sdk';
 import BaseList from './components/BaseList.vue';
@@ -109,6 +109,23 @@ async function removeDoc(doc: KbDocSummary): Promise<void> {
     message.value = '已删除：' + doc.title;
   } catch (err) {
     message.value = '删除失败：' + (err as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function removeBase(base: KbBase): Promise<void> {
+  busy.value = true;
+  try {
+    await removeKbBase(base.id);
+    if (activeBaseId.value === base.id) {
+      activeBaseId.value = '';
+      preview.value = null;
+    }
+    await refresh();
+    message.value = '已删除知识库：' + base.name;
+  } catch (err) {
+    message.value = '删除知识库失败：' + (err as Error).message;
   } finally {
     busy.value = false;
   }

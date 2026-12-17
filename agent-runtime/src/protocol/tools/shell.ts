@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { JsonSchema, ProtocolContext, Tool } from '../types.ts';
 import { buildTool } from '../types.ts';
 import { agentDir, nextId, now } from '../state.ts';
+import { classify } from '../../policy/levels.ts';
 
 const DEFAULT_TIMEOUT = 120_000;
 const INLINE_LIMIT = 30_000;
@@ -214,8 +215,20 @@ export const replTool: Tool<JsonSchema> = buildTool({
     const sandbox = {
       tools: {
         async call(name: string, params?: Record<string, unknown>) {
+          const toolArgs = params ?? {};
+          // 有注入的内层执行器（内核装进来的，带风险分级 + 审批门禁）优先走它
+          if (ctx.innerToolRunner) {
+            const result = await ctx.innerToolRunner(name, toolArgs);
+            if (!result.ok) throw new Error(result.digest || '内层工具调用被拒绝：' + name);
+            return result.data;
+          }
+          // 没注入时（协议层独立运行）：只放行只读的 L0/L1，更高一级直接拒绝并说明原因
+          const { level, reason } = classify(name, toolArgs);
+          if (level !== 'L0' && level !== 'L1') {
+            throw new Error('内层调用未放行：' + name + ' 为 ' + level + '（' + reason + '），REPL 内未接审批通道，只允许 L0/L1 工具');
+          }
           const { callProtocolTool } = await import('../tool-space.ts');
-          const result = await callProtocolTool(name, params ?? {}, ctx);
+          const result = await callProtocolTool(name, toolArgs, ctx);
           return result.data;
         },
       },

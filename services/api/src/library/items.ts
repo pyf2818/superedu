@@ -4,7 +4,7 @@ import { basename, extname, join } from 'node:path';
 import { libraryDir, readIndex } from './store.ts';
 
 export type LibraryDir = 'artifacts' | 'uploads' | 'trash';
-export type LibraryKind = 'doc' | 'sheet' | 'text' | 'html' | 'binary';
+export type LibraryKind = 'doc' | 'sheet' | 'text' | 'html' | 'binary' | 'pdf' | 'image';
 export type LibraryScope = 'all' | 'mine' | 'joined';
 export type LibrarySection = 'recent' | 'favorite' | 'artifacts' | 'docs' | 'uploads' | 'links' | 'trash' | 'group';
 
@@ -35,6 +35,8 @@ export interface ListInput {
   type?: string;
   actorId?: string;
   limit?: number;
+  /** 历史共享根目录：旧数据不搬走，列表按需把它「读」进来（只读，归属判定不因此放宽） */
+  extraRoot?: string;
 }
 
 export interface LibraryView {
@@ -48,6 +50,11 @@ export interface LibraryView {
 }
 
 export const EDITABLE = new Set(['.md', '.markdown', '.txt', '.csv', '.tsv', '.json', '.html', '.htm']);
+/** 库里允许出现的附件后缀：可编辑的文本 + Office/PDF/图片/压缩包，上传后都会被 readAll 扫出来 */
+export const VISIBLE_EXT = new Set([
+  '.md', '.markdown', '.txt', '.csv', '.tsv', '.json', '.html', '.htm', '.xml', '.yaml', '.yml', '.log', '.srt', '.vtt',
+  '.docx', '.xlsx', '.pptx', '.pdf', '.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.zip', '.mp3', '.wav', '.mp4',
+]);
 export const NAME_RE = /^[\w\u4e00-\u9fa5.\-（）() ]+\.(md|markdown|txt|csv|tsv|json|html|htm)$/i;
 export const MAX_UPLOAD = 2 * 1024 * 1024;
 const MAX_SCAN = 200 * 1024;
@@ -72,6 +79,8 @@ export function kindOf(name: string): LibraryKind {
   if (ext === '.docx') return 'doc';
   if (ext === '.html' || ext === '.htm') return 'html';
   if (ext === '.md' || ext === '.markdown' || ext === '.txt' || ext === '.json') return 'text';
+  if (ext === '.pdf') return 'pdf';
+  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'].includes(ext)) return 'image';
   return 'binary';
 }
 
@@ -87,6 +96,8 @@ export function trashNameOf(dir: LibraryDir, name: string): string {
 
 export function excerptOf(abs: string, maxChars = 80): string {
   try {
+    // 只对文本类抽摘要：二进制按 utf8 读会得到乱码，宁可为空也不显示一堆问号
+    if (!EDITABLE.has(extname(abs).toLowerCase())) return '';
     if (statSync(abs).size > MAX_SCAN) return '';
     const text = readFileSync(abs, 'utf8');
     const line = text.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? '';
@@ -124,7 +135,7 @@ export function readAll(root: string): LibraryItem[] {
       const abs = join(root, dir, name);
       try {
         const stat = statSync(abs);
-        if (!stat.isFile() || !EDITABLE.has(extname(name).toLowerCase())) continue;
+        if (!stat.isFile() || !VISIBLE_EXT.has(extname(name).toLowerCase())) continue;
         const meta = index.items[idOf(dir, name)] ?? {};
         items.push({
           id: idOf(dir, name), name, dir, kind: kindOf(name), size: stat.size,
@@ -171,7 +182,11 @@ export function listLibrary(root: string, input: ListInput = {}): LibraryView {
   const section = input.section ?? 'recent';
   const scope = input.scope ?? 'all';
   const q = String(input.q ?? '').trim().toLowerCase();
-  const all = readAll(root);
+  const own = readAll(root);
+  // 历史共享根按需只读合并：旧数据不搬走，但列表里还能看见；同 id 时本根优先
+  const all = input.extraRoot && input.extraRoot !== root
+    ? [...own, ...readAll(input.extraRoot).filter((item) => !own.some((o) => o.id === item.id))]
+    : own;
   const live = all.filter((item) => !item.trashed);
   const editable = (i: LibraryItem): boolean => ['doc', 'sheet', 'text', 'html'].includes(i.kind);
   const byScope = (list: LibraryItem[]): LibraryItem[] => {

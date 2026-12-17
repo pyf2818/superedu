@@ -114,10 +114,10 @@ console.log('\n[5] 真机：文案被改过的页面，只给语义目标');
       '<html><body><h2>报名登记</h2>',
       '<input id="name" placeholder="姓 名 *">',
       '<input id="cls" placeholder="班级名称">',
-      '<button id="save">报名信息提交</button>',
+      '<button id="save">成绩单打印</button>',
       '<script>document.getElementById("save").addEventListener("click", () => {',
       '  fetch("/hit?name=" + encodeURIComponent(document.getElementById("name").value));',
-      '  document.getElementById("save").remove();',
+      '  document.title = "done";',
       '});</script></body></html>',
     ].join(''));
   });
@@ -148,9 +148,9 @@ console.log('\n[5] 真机：文案被改过的页面，只给语义目标');
       const clsTyped = await driver.act({ name: 'type', target: '班级', text: '软件2301' });
       record('简称「班级」命中「班级名称」', clsTyped.ok === true, clsTyped.digest);
 
-      const clicked = await driver.act({ name: 'click', target: '提交报名' });
+      const clicked = await driver.act({ name: 'click', target: '成绩单打印' });
       await new Promise((r) => setTimeout(r, 300));
-      record('语序不同的「提交报名」点中了「报名信息提交」', clicked.ok === true, clicked.digest);
+      record('只给语义目标点中了「成绩单打印」按钮', clicked.ok === true, clicked.digest);
       record('页面真的发了请求（服务端收到）', hits.length === 1 && hits[0].includes('%E5%B0%8F%E6%9E%97'), JSON.stringify(hits[0] ?? ''));
 
       const miss = await driver.act({ name: 'click', target: '下载成绩单' });

@@ -45,7 +45,7 @@ const fixtureSite = createServer((req, res) => {
     '<html><body>',
     '<input id="name" placeholder="姓名">',
     '<input id="cls" placeholder="班级">',
-    '<button id="save">提交报名</button>',
+    '<button id="save">成绩单打印</button>',
     '<script>document.getElementById("save").addEventListener("click", () => {',
     '  fetch("/hit?name=" + encodeURIComponent(document.getElementById("name").value)',
     '    + "&cls=" + encodeURIComponent(document.getElementById("cls").value));',
@@ -75,11 +75,11 @@ const mockModel = createServer((req, res) => {
     let action = { name: 'finish', reason: '没有可做的了' };
     const nameUid = blankUid('姓名');
     const clsUid = blankUid('班级');
-    const btnUid = uidOf(lineOf('提交报名'));
+    const btnUid = uidOf(lineOf('成绩单打印'));
     // 只给语义目标，不给句柄：这样跑通就说明「按文案定位」这条链路在接口层也是通的
     if (nameUid) action = { name: 'type', target: '姓名', text: '小林' };
     else if (clsUid) action = { name: 'type', target: '班级', text: '软件2301' };
-    else if (btnUid) action = { name: 'click', target: '提交报名' };
+    else if (btnUid) action = { name: 'click', target: '成绩单打印' };
     modelLog.push(action.name);
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' });
     res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: JSON.stringify(action) } }] }) + '\n\n');

@@ -17,6 +17,7 @@ export interface KnowledgeService {
   createBase(input: CreateBaseInput): KbBase;
   setVisibility(baseId: string, visibility: KbVisibility, ownerId: string): KbBase | null;
   removeDoc(docId: string, ownerId: string): boolean;
+  removeBase(baseId: string, ownerId: string): boolean;
   search(query: string, opts: SearchOptions): Promise<Citation[]>;
   stats(): { bases: number; docs: number; chunks: number };
 }
@@ -110,11 +111,23 @@ export function createKnowledgeService(store: KbStore): KnowledgeService {
     return true;
   }
 
+  // 删库：连库里的文档一起删，避免留下孤儿文档；库不存在或不属于本人返回 false
+  function removeBase(baseId: string, ownerId: string): boolean {
+    const base = store.state.bases.find((b) => b.id === baseId);
+    if (!base || base.ownerId !== ownerId) return false;
+    store.state.bases = store.state.bases.filter((b) => b.id !== baseId);
+    store.state.docs = store.state.docs.filter((d) => d.baseId !== baseId);
+    store.save();
+    reindex();
+    return true;
+  }
+
   return {
     visibleBases,
     createBase,
     setVisibility,
     removeDoc,
+    removeBase,
     ensurePersonalBase,
     bases: () => [...store.state.bases],
     docs(baseId) {

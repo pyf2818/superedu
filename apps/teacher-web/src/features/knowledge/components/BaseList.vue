@@ -3,15 +3,23 @@
   <AppCard title="我的知识库">
     <ul class="list">
       <li v-for="base in bases" :key="base.id" class="item" :class="{ 'item--on': base.id === activeId }">
-        <button class="item__main" type="button" @click="emit('pick', base.id)">
-          <span class="item__name">{{ base.name }}</span>
-          <span class="item__meta">
-            {{ base.course || '未标注课程' }} · {{ base.visibility === 'public' ? '全校可见' : '仅本人可见' }}
-          </span>
-        </button>
-        <AppButton size="sm" variant="outline" :disabled="busy" @click="emit('toggle', base)">
-          {{ base.visibility === 'public' ? '收回' : '公开' }}
-        </AppButton>
+        <template v-if="confirmId === base.id">
+          <span class="item__confirm">确认删除「{{ base.name }}」？库内文档会一并删除</span>
+          <AppButton size="sm" variant="primary" :disabled="busy" @click="confirmRemove(base)">确认删除</AppButton>
+          <AppButton size="sm" variant="ghost" :disabled="busy" @click="cancelConfirm">取消</AppButton>
+        </template>
+        <template v-else>
+          <button class="item__main" type="button" @click="emit('pick', base.id)">
+            <span class="item__name">{{ base.name }}</span>
+            <span class="item__meta">
+              {{ base.course || '未标注课程' }} · {{ base.visibility === 'public' ? '全校可见' : '仅本人可见' }}
+            </span>
+          </button>
+          <AppButton size="sm" variant="outline" :disabled="busy" @click="emit('toggle', base)">
+            {{ base.visibility === 'public' ? '收回' : '公开' }}
+          </AppButton>
+          <AppButton size="sm" variant="ghost" :disabled="busy" @click="askRemove(base.id)">删除</AppButton>
+        </template>
       </li>
     </ul>
     <p v-if="!bases.length" class="hint">还没有知识库：用下面的表单新建一个，再把讲义或课程标准粘贴进去。</p>
@@ -42,11 +50,25 @@ const emit = defineEmits<{
   pick: [baseId: string];
   toggle: [base: KbBase];
   create: [input: { name: string; course?: string; visibility: 'public' | 'private' }];
+  remove: [base: KbBase];
 }>();
 
 const name = ref('');
 const course = ref('');
 const visibility = ref<'public' | 'private'>('private');
+// 删除不可逆，用组件内确认态做二次确认，不用 window.confirm
+const confirmId = ref('');
+
+function askRemove(baseId: string): void {
+  confirmId.value = baseId;
+}
+function cancelConfirm(): void {
+  confirmId.value = '';
+}
+function confirmRemove(base: KbBase): void {
+  emit('remove', base);
+  confirmId.value = '';
+}
 
 function create(): void {
   emit('create', { name: name.value.trim(), course: course.value.trim() || undefined, visibility: visibility.value });
@@ -64,9 +86,10 @@ function create(): void {
 .item__main { flex: 1; display: grid; gap: 2px; text-align: left; background: none; border: 0; cursor: pointer; color: inherit; }
 .item__name { font-size: var(--font-size-sm); }
 .item__meta { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
+.item__confirm { flex: 1; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .add { font-size: var(--font-size-sm); }
 .field { width: 100%; margin-bottom: var(--space-2); padding: var(--space-2); font-size: var(--font-size-sm);
-  border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); }
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); }
 .acts { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .hint { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 </style>

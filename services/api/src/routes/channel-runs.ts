@@ -12,7 +12,9 @@ import type { Router } from '../http/router.ts';
 import { asString, readBody, sendJson, sseComment, sseHead, sseSend } from '../http/respond.ts';
 import type { AuditStore } from '../audit/store.ts';
 
-const ROLES = ['teacher', 'student', 'org_admin', 'auditor'] as const;
+const ROLES = ['teacher', 'org_admin', 'auditor'] as const;
+/** 审批（放行/拒绝 L3 动作）只允许管理角色：不能让学生替别人点头放行提交 */
+const APPROVAL_ROLES = ['teacher', 'org_admin'] as const;
 const SANDBOX_CSP = "sandbox; default-src 'none'; img-src data:";
 
 const STATUS: Record<string, number> = {
@@ -191,11 +193,11 @@ export function registerChannelRunRoutes(
     if (!closed) res.end();
   }, { roles: [...ROLES] });
 
-  /** 待审清单：界面据此知道「现在等谁点头」（审计员只读，也能看） */
+  /** 待审清单：界面据此知道「现在等谁点头」。审批属管理动作，只限管理角色（学生/审计员看不了） */
   router.get('/api/v1/channel/browser/gui-runs/approvals', ({ res }) => {
     const items = approvals.list().slice(-30);
     sendJson(res, 200, { items, pending: approvals.pending().length });
-  }, { roles: [...ROLES] });
+  }, { roles: [...APPROVAL_ROLES] });
 
   /** 放行或拒绝一个 L3 动作：只认同 runId 的挂起项，审计员不参与决定 */
   router.post('/api/v1/channel/browser/gui-runs/:runId/approvals/:approvalId', async ({ req, res, params, identity }) => {
@@ -230,7 +232,7 @@ export function registerChannelRunRoutes(
       return;
     }
     sendJson(res, 200, { ok: true, approval: result.approval });
-  }, { roles: [...ROLES] });
+  }, { roles: [...APPROVAL_ROLES] });
   router.get('/api/v1/channel/browser/runs', ({ res }) => {
     const items = listRuns(workspaceRoot);
     sendJson(res, 200, {

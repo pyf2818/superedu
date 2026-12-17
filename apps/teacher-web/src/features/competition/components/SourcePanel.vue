@@ -82,7 +82,7 @@ function save(): void {
 .add { font-size: var(--font-size-sm); }
 .add__row { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; font-size: var(--font-size-xs); }
 .add__input, .add__text { width: 100%; margin-bottom: var(--space-2); padding: var(--space-2);
-  border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); }
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); }
 .add__text { font-family: var(--font-family-mono); font-size: var(--font-size-xs); }
 .add__acts { display: flex; align-items: center; gap: var(--space-3); }
 .add__msg { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }

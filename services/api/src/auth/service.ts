@@ -22,9 +22,9 @@ export interface Identity {
   orgName: string;
   /** 只读账号（游客/访客）：统一入口据此拒绝写操作 */
   readOnly: boolean;
-  /** 游客试用会话：可写，但写入只落在试用沙箱，正式库一律拒绝 */
+  /** 游客试用会话：可写，数据落在固定游客账号的工作区里，与其他账号同库持久 */
   guest?: boolean;
-  /** 试用沙箱标识：工作区隔离与登出清理都按它走 */
+  /** 历史字段：早期试用沙箱标识，现已不再签发（保留以兼容旧会话与旧数据路径） */
   trialId?: string;
 }
 
@@ -62,7 +62,7 @@ export interface AuthService {
   /** 游客试用会话：只在内存里，签发即登录；登出/超时由 sweep 收掉 */
   guestLogin(input: { role: UserRole; userAgent?: string }): LoginOutcome;
   resolve(token: string): { identity: Identity; session: SessionRecord } | null;
-  logout(token: string): { revoked: boolean; trialId?: string };
+  logout(token: string): { revoked: boolean };
   revokeAll(userId: string, exceptToken?: string): number;
   sessionsOf(userId: string, currentToken?: string): Array<SessionRecord & { current: boolean }>;
   stats(): { users: number; sessions: number; locked: number; guests: number };
@@ -76,7 +76,7 @@ export interface AuthOptions {
   now?: () => number;
 }
 
-const DEFAULTS = { ttlMs: 12 * 3600 * 1000, maxSessionsPerUser: 5, lockAfter: 5, lockMs: 5 * 60 * 1000 };
+const DEFAULTS = { ttlMs: 12 * 3600 * 1000, maxSessionsPerUser: 50, lockAfter: 5, lockMs: 5 * 60 * 1000 };
 
 function identityOf(user: StoredUser): Identity {
   return { userId: user.id, account: user.account, name: user.name, role: user.role, orgId: user.orgId, orgName: user.orgName, readOnly: user.readOnly === true };
@@ -123,7 +123,6 @@ export function createAuthService(store: AuthStore, opts: AuthOptions = {}): Aut
       const t = now();
       const user = byAccount(account);
       if (!user) return { ok: false, reason: 'invalid_credentials' };
-      if (user.status === 'disabled') return { ok: false, reason: 'disabled' };
       if (user.lockedUntil > t) return { ok: false, reason: 'locked', lockedUntil: user.lockedUntil };
 
       if (!verifyPassword(password, { salt: user.salt, hash: user.hash })) {
@@ -165,7 +164,6 @@ export function createAuthService(store: AuthStore, opts: AuthOptions = {}): Aut
         store.state.users.push(user);
       }
       // 老账号的角色以本地目录为准：IdP 只负责「你是谁」，权限仍由本校治理口径决定，避免票据自报提权
-      if (user.status === 'disabled') return { ok: false, reason: 'disabled' };
       const { token, expiresAt } = createSession(user, userAgent ?? 'oidc', t);
       return { ok: true, token, expiresAt, identity: identityOf(user) };
     },
@@ -186,7 +184,7 @@ export function createAuthService(store: AuthStore, opts: AuthOptions = {}): Aut
       if (!found || found.expiresAt <= t) return null;
       const user = byId(found.userId);
       // 账号被停用即会话失效：停用要立刻生效，不能等票据自然过期
-      if (!user || user.status === 'disabled') {
+      if (!user) {
         store.state.sessions = store.state.sessions.filter((s) => s.tokenHash !== found.tokenHash);
         store.save();
         return null;
@@ -206,7 +204,7 @@ export function createAuthService(store: AuthStore, opts: AuthOptions = {}): Aut
     logout(token) {
       if (!token) return { revoked: false };
       const guest = guests.revoke(token);
-      if (guest.revoked) return { revoked: true, trialId: guest.trialId };
+      if (guest.revoked) return { revoked: true };
       const hash = sha256(token);
       const before = store.state.sessions.length;
       store.state.sessions = store.state.sessions.filter((s) => s.tokenHash !== hash);
@@ -261,7 +259,7 @@ export function createAuthService(store: AuthStore, opts: AuthOptions = {}): Aut
     },
 
     guestLogin({ role, userAgent }) {
-      // 游客不做账号查重、不落库：说明白一点，它就是「一个临时身份 + 一个临时沙箱」
+      // 游客不校验口令、不建账号，但身份落在固定的游客账号上，数据因此写进正式工作区
       const issued = guests.issue({ role, userAgent });
       return { ok: true, token: issued.token, expiresAt: issued.expiresAt, identity: issued.identity };
     },

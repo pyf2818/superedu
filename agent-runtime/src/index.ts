@@ -100,6 +100,15 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
       options: req.options,
     });
     events.emit(req.taskId, { type: 'task.paused', taskId: req.taskId, reason: 'awaiting_approval' });
+  }, (req) => {
+    // 审批超时：按拒绝收尾，界面上的待审卡片要摘掉，任务不能永远停在 awaiting_approval
+    const snapshot = tasks.get(req.taskId);
+    if (snapshot) {
+      snapshot.approval = undefined;
+      if (snapshot.status === 'awaiting_approval') snapshot.status = 'running';
+      snapshot.updatedAt = Date.now();
+    }
+    events.emit(req.taskId, { type: 'task.resumed', taskId: req.taskId, reason: 'approval.timeout' });
   });
 
   // 任务生命周期（提交 / 续跑）单独一个模块，装配层只管接线
@@ -115,13 +124,15 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   }
 
   function approve(taskId: string, approvalId: string, decision: ApprovalDecision): boolean {
-    const ok = gate.decide(approvalId, decision);
-    const snapshot = tasks.get(taskId);
-    if (snapshot) {
-      snapshot.approval = undefined;
-      if (snapshot.status === 'awaiting_approval') snapshot.status = 'running';
-    }
+    // 审批号必须落在本任务上：别的任务的审批号在这里批不动（gate 内会校验归属）
+    const ok = gate.decide(taskId, approvalId, decision);
     if (ok) {
+      // 只有真的批到了才清状态：否则界面上的待审卡片会消失，而内核还在等
+      const snapshot = tasks.get(taskId);
+      if (snapshot) {
+        snapshot.approval = undefined;
+        if (snapshot.status === 'awaiting_approval') snapshot.status = 'running';
+      }
       events.emit(taskId, { type: 'task.resumed', taskId, reason: 'decision:' + decision });
     }
     store.append('approvals', { taskId, approvalId, decision, ok });

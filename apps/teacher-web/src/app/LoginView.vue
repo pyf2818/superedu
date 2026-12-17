@@ -2,10 +2,8 @@
   <AuthCard
     mark="教"
     title="教学工作站 · 教师端"
-    subtitle="登录后所有资料与操作都只认这个身份"
-    :demo-accounts="DEMO_ACCOUNTS"
-    demo-note="学生请用学生端登录；管理与审计账号请用管理端登录。"
-    account-placeholder="例如 zhang.teacher"
+    subtitle="备课 · 教学 · 竞赛"
+    :demo-accounts="demoAccounts"
     :roles="[REGISTER_ROLE]"
     allow-register
     allow-guest
@@ -19,12 +17,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { AuthCard } from '@superedu/ui';
 import type { RegisterInput } from '@superedu/sdk';
-import { DEMO_ACCOUNTS, REGISTER_ROLE, authError, authNotice, enterAsGuest, signIn, signUp } from './auth.ts';
+import { demoAccounts, loadDemoAccounts, REGISTER_ROLE, authError, authNotice, enterAsGuest, signIn, signUp } from './auth.ts';
 
 const busy = ref(false);
+
+onMounted(() => { void loadDemoAccounts(); });
 
 async function run(task: () => Promise<boolean>): Promise<void> {
   if (busy.value) return;

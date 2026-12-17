@@ -2,10 +2,10 @@
   <header class="top">
     <div class="top__brand">
       <button class="top__mark" type="button" :title="brand.name" @click="$emit('toggle-sidebar')">
-        <span>{{ brand.mark }}</span>
+        <AppIcon name="book" :size="17" />
       </button>
       <strong class="top__name">{{ brand.name }}</strong>
-      <AppTag v-if="brand.badge" tone="primary">{{ brand.badge }}</AppTag>
+      <span v-if="brand.badge" class="top__badge">{{ brand.badge }}</span>
     </div>
     <div class="top__actions">
       <slot name="actions" />
@@ -28,7 +28,6 @@
 
 <script setup lang="ts">
 import AppIcon from '../primitives/AppIcon.vue';
-import AppTag from '../primitives/AppTag.vue';
 import { useTheme, themeModes, type ThemeMode } from '../theme/useTheme.ts';
 import type { IconName } from '../icons/icon-paths.ts';
 
@@ -47,17 +46,22 @@ function themeLabel(m: ThemeMode): string { return LABELS[m]; }
 .top {
   grid-area: top; display: flex; align-items: center; justify-content: space-between;
   gap: var(--space-4); padding: 0 var(--space-4);
-  background: var(--color-glass-surface);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: color-mix(in srgb, var(--color-glass-surface) 62%, transparent);
+  /* 不用 backdrop-filter：本环境下它采样不到下层 canvas，会把粒子糊成一块纯色 */
   border-bottom: 1px solid var(--color-border);
   z-index: 20;
 }
 .top__brand { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+/* 品牌标识用透明描边 SVG：不做彩色方块，避免和内容抢注意力 */
 .top__mark {
   display: grid; place-items: center; width: 26px; height: 26px; padding: 0; flex: none;
-  border: 0; border-radius: var(--radius-sm); background: var(--color-primary);
-  color: var(--color-on-primary); font-size: var(--font-size-xs); cursor: pointer;
+  border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--color-text-primary); cursor: pointer;
+}
+.top__mark:hover { background: var(--color-surface-hover); }
+.top__badge {
+  padding: 0 6px; border-radius: var(--radius-full); border: 1px solid var(--color-border-strong);
+  font-size: 10px; line-height: 16px; color: var(--color-text-tertiary); white-space: nowrap;
 }
 /* 窗口窄时品牌名截断而不是折成三行：顶栏高度是固定的 48px，折行会顶穿 */
 .top__name {

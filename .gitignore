@@ -20,3 +20,9 @@ packages/design-tokens/generated/
 /generated/
 logs-*.txt
 *.tsbuildinfo
+.omc/
+**/.omc/
+release/
+.tasks/
+.workbuddy/
+.tmp-*

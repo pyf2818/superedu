@@ -3,7 +3,7 @@
  * 匿名入口有三个：login（口令）、register（自助注册）、guest（游客试用）。
  * 口径：
  *  - 登录失败统一措辞，不区分「账号不存在」与「口令错误」；注册的「账号已占用」是例外（否则用户无法自救）。
- *  - 游客会话只在内存里，登出即销毁，同时清掉试用沙箱目录（数据本来就不入库）。
+ *  - 游客会话只在内存里，登出只收会话；工作区里的产物与资料保留在正式库。
  *  - 本机试点默认开放注册；SUPEREDU_AUTH_REGISTER=off 关闭，部署前必须确认。
  */
 import type { Router } from '../http/router.ts';
@@ -34,7 +34,7 @@ function clientIp(headers: Record<string, unknown>, fallback: string): string {
 }
 
 export function registerAuthRoutes(router: Router, auth: AuthService, audit: AuditStore, opts: AuthRouteOptions = {}): void {
-  const registerOpen = registerEnabled(opts.env ?? {});
+  const registerOpen = registerEnabled(opts.env ?? process.env);
   const limiter = createRegisterLimiter();
 
   router.post('/api/v1/auth/login', async ({ req, res }) => {
@@ -167,9 +167,9 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
     audit.record({
       actor: { id: outcome.identity.userId, role: outcome.identity.role, name: outcome.identity.name },
       action: 'auth.guest', target: outcome.identity.account, outcome: 'ok',
-      detail: { trialId: outcome.identity.trialId, expiresAt: outcome.expiresAt, userAgent: ua, persisted: false },
+      detail: { expiresAt: outcome.expiresAt, userAgent: ua, persisted: true, workspace: outcome.identity.userId },
     });
-    sendJson(res, 201, { user: outcome.identity, expiresAt: outcome.expiresAt, trial: true });
+    sendJson(res, 201, { user: outcome.identity, expiresAt: outcome.expiresAt, trial: false });
   }, { public: true });
 
   // 注册口径对外可见：前端提示与后端校验读同一份常量，避免「页面说 4 位、后端要 8 位」
@@ -181,16 +181,15 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
       passwordMin: PASSWORD_MIN,
       passwordMax: PASSWORD_MAX,
       guestAvailable: true,
-      note: '游客试用可写，但只落在试用沙箱，不写入正式库；登出即销毁。',
+      note: '游客试用可写：产物与资料保存在游客自己的工作区，登出或重启都不会清空。',
     });
   }, { public: true });
 
   // 登出幂等：票据已过期或本来就没有，也返回 200，避免前端卡在「登出失败」状态
   router.post('/api/v1/auth/logout', ({ req, res, token }) => {
     const result = auth.logout(token);
-    if (result.trialId) opts.onGuestEnd?.(result.trialId);
     res.setHeader('Set-Cookie', clearSessionCookie(secureOf(req)));
-    sendJson(res, 200, { ok: true, revoked: result.revoked, trialCleared: Boolean(result.trialId) });
+    sendJson(res, 200, { ok: true, revoked: result.revoked, trialCleared: false });
   }, { public: true });
 
   router.get('/api/v1/auth/me', ({ res, identity }) => {
@@ -224,7 +223,6 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
     }
     if (identity.guest) {
       const result = auth.logout(token);
-      if (result.trialId) opts.onGuestEnd?.(result.trialId);
       res.setHeader('Set-Cookie', clearSessionCookie(secureOf(req)));
       sendJson(res, 200, { ok: true, revoked: result.revoked ? 1 : 0, keepCurrent: false });
       return;

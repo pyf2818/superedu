@@ -64,14 +64,14 @@ ok('种子账号仍然可用', auth.login({ account: 'zhang.teacher', password: 
 console.log('\n[3] 游客会话');
 const sessionsBefore = store.state.sessions.length;
 const guest = auth.guestLogin({ role: 'teacher', userAgent: 'auth-test' });
-ok('游客签发成功且带试用标识', guest.ok === true && guest.identity.guest === true && Boolean(guest.identity.trialId), JSON.stringify(guest));
-ok('游客不是只读账号（可写，但写入走沙箱）', guest.ok && guest.identity.readOnly === false);
+ok('游客签发成功且身份固定', guest.ok === true && guest.identity.guest === true && guest.identity.userId === 'u-guest-teacher-001', JSON.stringify(guest));
+ok('游客不是只读账号（产物直接入库）', guest.ok && guest.identity.readOnly === false);
 const guestResolved = guest.ok ? auth.resolve(guest.token) : null;
-ok('游客票据可解析成同一身份', Boolean(guestResolved) && guestResolved.identity.trialId === guest.identity.trialId);
+ok('游客票据可解析成同一身份', Boolean(guestResolved) && guestResolved.identity.userId === guest.identity.userId);
 ok('游客不写进用户目录', !store.state.users.some((u) => u.account === guest.identity.account));
 ok('游客会话不写进会话表', store.state.sessions.length === sessionsBefore, 'sessions=' + store.state.sessions.length);
 const guestOut = auth.logout(guest.ok ? guest.token : '');
-ok('游客登出返回 trialId 供清理沙箱', guestOut.revoked === true && guestOut.trialId === guest.identity.trialId, JSON.stringify(guestOut));
+ok('游客登出只收会话、不清数据', guestOut.revoked === true, JSON.stringify(guestOut));
 ok('游客票据登出后立即失效', auth.resolve(guest.ok ? guest.token : '') === null);
 rmSync(dir, { recursive: true, force: true });
 
@@ -93,7 +93,8 @@ const post = (path, body, cookie) =>
 const get = (path, cookie) => fetch(api + path, { headers: cookie ? { cookie } : {} });
 const cookieOf = (res) => (res.headers.get('set-cookie') ?? '').split(';')[0];
 /** 等任务收口：任务还在写日志时立刻删目录会被重建，必须先把任务跑完再验「登出即销毁」 */
-async function waitTask(taskId, cookie, timeoutMs = 20000) {
+// 超时给足：游客任务会走 5 个子智能体的完整链路（实测约 17s），20s 在机器繁忙时会偶发超时
+async function waitTask(taskId, cookie, timeoutMs = 60000) {
   const started = Date.now();
   let status = 'unknown';
   while (Date.now() - started < timeoutMs) {
@@ -125,7 +126,7 @@ ok('注册管理员角色被拒 400', adminRes.status === 400 && (await adminRes
 const guestRes = await post('/auth/guest', { role: 'teacher' });
 const guestBody = await guestRes.json();
 const guestCookie = cookieOf(guestRes);
-ok('游客入口 201 且标记 trial', guestRes.status === 201 && guestBody.trial === true && guestBody.user?.guest === true, JSON.stringify(guestBody));
+ok('游客入口 201 且标记 guest', guestRes.status === 201 && guestBody.user?.guest === true, JSON.stringify(guestBody));
 const guestBadRole = await post('/auth/guest', { role: 'org_admin' });
 ok('游客入口拒绝管理端身份（400 bad_role）', guestBadRole.status === 400 && (await guestBadRole.json()).error === 'bad_role');
 const guestStudent = await post('/auth/guest', { role: 'student' });
@@ -133,7 +134,7 @@ const guestStudentBody = await guestStudent.json();
 ok('游客可选学生身份', guestStudent.status === 201 && guestStudentBody.user?.role === 'student', JSON.stringify(guestStudentBody));
 
 const guestMe = await (await get('/auth/me', guestCookie)).json();
-ok('游客会话可用于业务请求', guestMe.user?.guest === true && Boolean(guestMe.user?.trialId));
+ok('游客会话可用于业务请求', guestMe.user?.guest === true && guestMe.user?.userId === 'u-guest-teacher-001');
 
 const guestTask = await post('/tasks', { prompt: '帮我备一节课：数据库基本概念', platform: 'teaching' }, guestCookie);
 const guestTaskBody = await guestTask.json();
@@ -141,33 +142,33 @@ ok('游客可以提交 Agent 任务（可写）', guestTask.status === 202 && Bo
 
 const guestPractice = await post('/practice/attempts', { questionId: 'q-1', choice: 'A' }, guestCookie);
 const guestPracticeBody = await guestPractice.json();
-ok('游客写题库被拒 409 guest_trial', guestPractice.status === 409 && guestPracticeBody.error === 'guest_trial', JSON.stringify(guestPracticeBody));
+ok('游客写题库不再被拦（数据入库）', guestPractice.status !== 409, JSON.stringify(guestPracticeBody));
 
-const guestPlaza = await post('/plaza/posts', { title: '游客发布', body: '不该落库' }, guestCookie);
-ok('游客写广场被拒 409', guestPlaza.status === 409 && (await guestPlaza.json()).error === 'guest_trial');
+const guestPlaza = await post('/plaza/posts', { title: '游客发布', body: '现在这条会真的落库' }, guestCookie);
+ok('游客写广场不再被拦（数据入库）', guestPlaza.status !== 409, 'status=' + guestPlaza.status);
 
 const guestUpload = await post('/inputs/files', { name: 'guest-only.csv', text: '姓名,分数\n张三,90\n' }, guestCookie);
-ok('游客上传表格成功（写沙箱）', guestUpload.status === 201, 'status=' + guestUpload.status);
+ok('游客上传表格成功', guestUpload.status === 201, 'status=' + guestUpload.status);
 
-const trialId = guestMe.user?.trialId ?? '';
-const trialRoot = join(root, '.trial', trialId);
-ok('试用沙箱目录已建立', existsSync(trialRoot), trialRoot);
-const trialUploads = existsSync(join(trialRoot, 'uploads')) ? readdirSync(join(trialRoot, 'uploads')) : [];
-ok('上传文件落在试用沙箱', trialUploads.includes('guest-only.csv'), trialUploads.join(','));
+// 游客数据现在落 users/<id>：与共享根隔离，但和正式账号一样持久
+const guestRoot = join(root, 'users', 'u-guest-teacher-001');
+ok('游客工作区目录已建立', existsSync(guestRoot), guestRoot);
+const guestUploads = existsSync(join(guestRoot, 'uploads')) ? readdirSync(join(guestRoot, 'uploads')) : [];
+ok('上传文件落在游客自己的目录', guestUploads.includes('guest-only.csv'), guestUploads.join(','));
 const mainUploads = existsSync(join(root, 'uploads')) ? readdirSync(join(root, 'uploads')) : [];
-ok('正式工作区没有被游客写入', !mainUploads.includes('guest-only.csv'), mainUploads.join(','));
+ok('共享根没有被游客写入', !mainUploads.includes('guest-only.csv'), mainUploads.join(','));
 
 const teacherCookie = (await post('/auth/login', { account: 'liu.teacher', password: 'Teach2026x' })).headers.get('set-cookie').split(';')[0];
 const teacherArtifacts = await (await get('/artifacts', teacherCookie)).json();
 const guestArtifacts = await (await get('/artifacts', guestCookie)).json();
-ok('正式账号看不到游客沙箱里的产物', !(teacherArtifacts.items ?? []).some((i) => i.name.includes('courseware')), JSON.stringify(teacherArtifacts.items ?? []));
-ok('游客产物列表来自自己的沙箱', Array.isArray(guestArtifacts.items));
+ok('正式账号看不到游客工作区里的产物', !(teacherArtifacts.items ?? []).some((i) => i.name.includes('courseware')), JSON.stringify(teacherArtifacts.items ?? []));
+ok('游客产物列表来自自己的目录', Array.isArray(guestArtifacts.items));
 
-// 任务收尾后再验登出清理：这是「数据不入库」最容易露馅的时序
+// 任务收尾后再验登出：数据必须留下，只有会话失效
 const drained = await waitTask(guestTaskBody.taskId, guestCookie);
-ok('游客任务在试用沙箱内跑完', drained === 'completed' || drained === 'failed', 'status=' + drained);
+ok('游客任务能跑完', drained === 'completed' || drained === 'failed', 'status=' + drained);
 const guestArtifactsAfter = await (await get('/artifacts', guestCookie)).json();
-ok('游客任务产物落在自己的沙箱', drained !== 'completed' || (guestArtifactsAfter.items ?? []).length > 0,
+ok('游客任务产物落在自己的目录', drained !== 'completed' || (guestArtifactsAfter.items ?? []).length > 0,
   'status=' + drained + ' items=' + (guestArtifactsAfter.items ?? []).length);
 
 const readOnlyLogin = await post('/auth/login', { account: 'guest.demo', password: 'Guest@2026' });
@@ -178,8 +179,8 @@ ok('种子只读账号仍被全站拒写（403 read_only_account）',
 
 const guestLogout = await post('/auth/logout', {}, guestCookie);
 const guestLogoutBody = await guestLogout.json();
-ok('游客登出返回 trialCleared', guestLogout.status === 200 && guestLogoutBody.trialCleared === true, JSON.stringify(guestLogoutBody));
-ok('登出后试用沙箱被删除', !existsSync(trialRoot), trialRoot);
+ok('游客登出不再报告清理沙箱', guestLogout.status === 200 && guestLogoutBody.trialCleared !== true, JSON.stringify(guestLogoutBody));
+ok('登出后游客数据仍在磁盘上', existsSync(guestRoot) && readdirSync(join(guestRoot, 'uploads')).includes('guest-only.csv'), guestRoot);
 const guestAfterLogout = await get('/auth/me', guestCookie);
 ok('登出后游客票据立即失效（401）', guestAfterLogout.status === 401);
 

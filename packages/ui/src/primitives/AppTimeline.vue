@@ -28,7 +28,7 @@ withDefaults(defineProps<{
 .tl__item--success .tl__dot { background: var(--color-success); }
 .tl__item--warning .tl__dot { background: var(--color-warning); }
 .tl__item--danger .tl__dot { background: var(--color-danger); }
-.tl__title { font-size: var(--font-size-sm); color: var(--color-text); }
+.tl__title { font-size: var(--font-size-sm); color: var(--color-text-primary); }
 .tl__meta { font-size: var(--font-size-xs); color: var(--color-text-tertiary); word-break: break-word; }
 .tl__empty { color: var(--color-text-tertiary); font-size: var(--font-size-sm); }
 </style>

@@ -28,9 +28,10 @@ export function registerSettingsRoutes(
     const scope = scopedOrReject(identity, res, { role: query.get('role') });
     if (!scope) return;
     const { role, userId } = viewerOf(scope.identity, res) ?? { role: 'teacher' as Role, userId: scope.ownerId };
+    const prefs = loadPrefs(workspaceRoot, role, userId);
     sendJson(res, 200, {
-      prefs: loadPrefs(workspaceRoot, role, userId),
-      status: buildStatus(workspaceRoot, role, userId, activeModelLabel, profileApplied),
+      prefs,
+      status: buildStatus(workspaceRoot, role, userId, activeModelLabel, profileApplied, prefs),
     });
   });
 
@@ -104,9 +105,10 @@ export function registerSettingsRoutes(
       outcome: 'ok',
       detail: { theme: next.theme, locale: next.locale, workbench: next.workbench, model: { provider: next.model.provider, model: next.model.model, kind: next.model.kind } },
     });
+    const finalPrefs = loadPrefs(workspaceRoot, role, userId);
     sendJson(res, 200, {
-      prefs: loadPrefs(workspaceRoot, role, userId),
-      status: buildStatus(workspaceRoot, role, userId, activeModelLabel, profileApplied),
+      prefs: finalPrefs,
+      status: buildStatus(workspaceRoot, role, userId, activeModelLabel, profileApplied, finalPrefs),
     });
   });
 
@@ -126,9 +128,10 @@ export function registerSettingsRoutes(
         action: 'key-clear', actor: userId, changed: ['model.hasKey'], prefs: loadPrefs(workspaceRoot, role, userId),
       });
       audit.record({ actor: { id: userId, role, name: scope.identity.name }, action: 'settings.modelKey.clear', target: userId, outcome: 'ok' });
+      const current = loadPrefs(workspaceRoot, role, userId);
       sendJson(res, 200, {
-        model: loadPrefs(workspaceRoot, role, userId).model,
-        status: buildStatus(workspaceRoot, role, userId, activeModelLabel, profileApplied),
+        model: current.model,
+        status: buildStatus(workspaceRoot, role, userId, activeModelLabel, profileApplied, current),
       });
       return;
     }
@@ -148,9 +151,10 @@ export function registerSettingsRoutes(
     appendVersion(workspaceRoot, userId, {
       action: 'key-set', actor: userId, changed: ['model.hasKey'], prefs: loadPrefs(workspaceRoot, role, userId),
     });
+    const current = loadPrefs(workspaceRoot, role, userId);
     sendJson(res, 200, {
-      model: loadPrefs(workspaceRoot, role, userId).model,
-      status: buildStatus(workspaceRoot, role, userId, activeModelLabel, profileApplied),
+      model: current.model,
+      status: buildStatus(workspaceRoot, role, userId, activeModelLabel, profileApplied, current),
     });
   });
 

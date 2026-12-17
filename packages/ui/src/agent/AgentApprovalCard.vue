@@ -1,18 +1,16 @@
 <template>
   <section class="approval">
-    <header class="approval__head">
-      <span class="approval__level">{{ approval.level }}</span>
-      <h3 class="approval__title">需要你确认后才会继续</h3>
-    </header>
-    <p class="approval__action">{{ approval.action }}</p>
-    <pre class="approval__preview">{{ approval.preview }}</pre>
+    <span class="approval__level">{{ approval.level }}</span>
+    <div class="approval__main">
+      <p class="approval__action">{{ approval.action }}</p>
+      <pre v-if="approval.preview" class="approval__preview">{{ approval.preview }}</pre>
+    </div>
     <div class="approval__acts">
-      <AppButton size="sm" @click="emit('decide', 'approve')">仅本次批准</AppButton>
-      <AppButton size="sm" variant="soft" @click="emit('decide', 'approve_session')">本会话内都批准</AppButton>
-      <AppButton size="sm" variant="outline" @click="emit('decide', 'read_only')">只读继续</AppButton>
+      <AppButton size="sm" @click="emit('decide', 'approve')">批准</AppButton>
+      <AppButton size="sm" variant="soft" title="本会话内相同动作不再询问" @click="emit('decide', 'approve_session')">本会话</AppButton>
+      <AppButton size="sm" variant="outline" title="先只读看看，不执行这个动作" @click="emit('decide', 'read_only')">只读</AppButton>
       <AppButton size="sm" variant="ghost" @click="emit('decide', 'reject')">拒绝</AppButton>
     </div>
-    <p class="approval__note">高风险动作（L3）必须人工确认；被拒绝的动作不会执行，任务会继续其余步骤。</p>
   </section>
 </template>
 
@@ -25,15 +23,19 @@ const emit = defineEmits<{ decide: [decision: 'approve' | 'approve_session' | 'r
 </script>
 
 <style scoped>
-.approval { display: grid; gap: var(--space-2); padding: var(--space-3);
-  border: 1px solid var(--color-warning); border-radius: var(--radius-md); background: var(--color-surface); }
-.approval__head { display: flex; align-items: center; gap: var(--space-2); }
-.approval__level { padding: 0 var(--space-2); border-radius: var(--radius-xs);
-  background: var(--color-code-bg); color: var(--color-warning); font-size: var(--font-size-xs); }
-.approval__title { font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
-.approval__action { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
-.approval__preview { margin: 0; padding: var(--space-2); max-height: 120px; overflow: auto;
-  background: var(--color-code-bg); border-radius: var(--radius-xs); font-size: var(--font-size-xs); white-space: pre-wrap; }
-.approval__acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.approval__note { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
+/* 紧凑内联审批条：不再占满整行大卡片，跟对话行同高，操作收在右侧一行 */
+.approval {
+  display: flex; align-items: flex-start; gap: var(--space-2);
+  padding: 6px 8px; border: 1px solid var(--color-warning); border-left-width: 3px;
+  border-radius: var(--radius-sm); background: var(--color-surface);
+}
+.approval__level { flex: none; padding: 1px 6px; border-radius: var(--radius-xs);
+  background: var(--color-code-bg); color: var(--color-warning); font-size: 10px; line-height: 1.6; }
+.approval__main { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+.approval__action { margin: 0; font-size: var(--font-size-xs); color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.approval__preview { margin: 0; padding: 3px 6px; max-height: 52px; overflow: auto;
+  background: var(--color-code-bg); border-radius: var(--radius-xs); font-size: 11px; line-height: 1.5; white-space: pre-wrap; }
+.approval__acts { flex: none; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+/* 审批按钮再压小一号：这是流程内的一行，不是弹窗 */
+.approval__acts :deep(.btn--sm) { height: 24px; padding: 0 8px; font-size: 11px; border-radius: var(--radius-xs); }
 </style>

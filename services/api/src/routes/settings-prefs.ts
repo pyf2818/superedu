@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { sendJson } from '../http/respond.ts';
+import { clearApplied } from '../model-profile-cache.ts';
 import { sideOf } from '../http/identity.ts';
 import type { ImageModelPref, ModelPref, ModelStatus, UserPrefs } from '../../../../packages/sdk/src/index.ts';
 import { defaultAppearance } from './settings-appearance.ts';
@@ -16,7 +17,7 @@ const USER_IDS: Record<Role, string> = { teacher: 'u-teacher-001', student: 'u-s
 
 export function prefsDir(root: string): string {
   const dir = join(root, '.data', 'prefs');
-  mkdirSync(dir, { recursive: true });
+  if (!dirs.has(dir)) { mkdirSync(dir, { recursive: true }); dirs.add(dir); }
   return dir;
 }
 
@@ -41,6 +42,28 @@ export function defaults(role: Role): UserPrefs {
   };
 }
 
+/**
+ * 偏好/密钥文件缓存（单进程）：读一次解析结果常驻内存，所有写路径经 savePrefs/writeSecrets 主动失效。
+ * 不做 stat 校验：Windows 上 statSync 对不存在文件比 readFileSync 还慢，反而放大延迟。
+ * 单进程内所有写入都走本文件的两个函数，缓存不会陈旧；外部手工改文件需重启服务（与本项目的
+ * 「配置改完重启生效」口径一致，见 buildStatus 提示）。
+ */
+interface CacheEntry<T> { value: T }
+const fileCache = new Map<string, CacheEntry<unknown>>();
+const dirs = new Set<string>();
+
+function cachedJson<T>(file: string, fallback: T): T {
+  const hit = fileCache.get(file) as CacheEntry<T> | undefined;
+  if (hit) return hit.value;
+  const value = readJson<T>(file) ?? fallback;
+  fileCache.set(file, { value });
+  return value;
+}
+
+function invalidate(file: string): void {
+  fileCache.delete(file);
+}
+
 function readJson<T>(file: string): T | null {
   if (!existsSync(file)) return null;
   try {
@@ -51,13 +74,14 @@ function readJson<T>(file: string): T | null {
 }
 
 export function readSecrets(root: string): Record<string, string> {
-  return readJson<Record<string, string>>(join(prefsDir(root), 'secrets.json')) ?? {};
+  return cachedJson(join(prefsDir(root), 'secrets.json'), {});
 }
 
 export function writeSecrets(root: string, secrets: Record<string, string>): void {
   const file = join(prefsDir(root), 'secrets.json');
   writeFileSync(file, JSON.stringify(secrets, null, 2), 'utf8');
   try { chmodSync(file, 0o600); } catch { /* Windows 可能不支持，忽略 */ }
+  invalidate(file);
 }
 
 export function mask(key: string): string {
@@ -66,7 +90,8 @@ export function mask(key: string): string {
 
 export function loadPrefs(root: string, role: Role, userId = USER_IDS[role]): UserPrefs {
   const base = defaults(role);
-  const raw = readJson<Partial<UserPrefs>>(join(prefsDir(root), userId + '.json'));
+  const file = join(prefsDir(root), userId + '.json');
+  const raw = cachedJson<Partial<UserPrefs> | null>(file, null);
   if (!raw) return base;
   const merged: UserPrefs = {
     ...base,
@@ -81,10 +106,11 @@ export function loadPrefs(root: string, role: Role, userId = USER_IDS[role]): Us
     appearance: { ...base.appearance, ...(raw.appearance ?? {}) },
     routing: { ...base.routing, ...(raw.routing ?? {}) },
   };
-  const key = readSecrets(root)[userId];
+  const secrets = readSecrets(root);
+  const key = secrets[userId];
   merged.model.hasKey = Boolean(key);
   if (key) merged.model.keyMasked = mask(key);
-  const imageKey = readSecrets(root)[imageSecretKey(userId)];
+  const imageKey = secrets[imageSecretKey(userId)];
   merged.image = { ...merged.image, hasKey: Boolean(imageKey) };
   if (imageKey) merged.image.keyMasked = mask(imageKey);
   return merged;
@@ -106,7 +132,10 @@ export function savePrefs(root: string, role: Role, prefs: UserPrefs, userId = U
     image: { ...prefs.image, hasKey: imageHasKey },
     updatedAt: new Date().toISOString(),
   };
-  writeFileSync(join(prefsDir(root), userId + '.json'), JSON.stringify(payload, null, 2), 'utf8');
+  const file = join(prefsDir(root), userId + '.json');
+  writeFileSync(file, JSON.stringify(payload, null, 2), 'utf8');
+  invalidate(file);
+  clearApplied();
 }
 
 /** 生图接入方式白名单：只认这四类，避免存进一个跑不起来的名字 */
@@ -164,8 +193,10 @@ export function buildStatus(
   userId: string,
   activeModelLabel: () => string,
   profileApplied: () => boolean,
+  /** 已加载的偏好：调用方传进来就不必再读一遍（缓存未命中时省一次 IO） */
+  loaded?: UserPrefs,
 ): ModelStatus {
-  const model = loadPrefs(workspaceRoot, role, userId).model;
+  const model = (loaded ?? loadPrefs(workspaceRoot, role, userId)).model;
   const savedProfile = model.baseUrl.length > 0;
   const applied = profileApplied();
   const hint = !savedProfile

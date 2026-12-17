@@ -1,7 +1,10 @@
 <!-- 资料预览抽屉：文本类直读原文，网页用 sandbox iframe，二进制只给下载，不硬编一个假预览 -->
 <template>
   <div v-if="item" class="mask" @click.self="emit('close')">
-    <section class="panel" role="dialog" aria-label="资料预览">
+    <section class="panel" role="dialog" aria-label="资料预览" :style="{ width: 'min(' + panelPx + 'px, 92vw)' }">
+      <PaneResizeHandle v-model:width="panelPx" class="panel__handle"
+        storage-key="superedu:library-preview-width" :min="420" :max="980" :initial="720"
+        edge="left" label="调整资料预览宽度" />
       <header class="head">
         <div class="head__text">
           <p class="head__name">{{ item.name }}</p>
@@ -34,7 +37,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { AppButton, AppIcon } from '@superedu/ui';
+import { AppButton, AppIcon, PaneResizeHandle } from '@superedu/ui';
 import { fetchDoc } from '../../../app/api-client.ts';
 import type { LibraryItem } from '../useLibrary.ts';
 
@@ -45,6 +48,8 @@ const text = ref('');
 const grid = ref<string[][]>([]);
 const loading = ref(false);
 const error = ref('');
+/** 资料预览宽度：表格与网页 iframe 都吃宽度，默认 720 可拖并记住 */
+const panelPx = ref(720);
 
 const size = computed(() => {
   const bytes = props.item?.size ?? 0;
@@ -71,7 +76,8 @@ watch(() => props.item, async (item) => {
 
 <style scoped>
 .mask { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: flex-end; background: rgba(15, 23, 42, 0.32); }
-.panel { display: flex; flex-direction: column; width: min(720px, 92vw); height: 100%; background: var(--color-surface); border-left: 1px solid var(--color-border); }
+.panel { position: relative; display: flex; flex-direction: column; height: 100%; background: var(--color-surface); border-left: 1px solid var(--color-border); }
+.panel__handle { z-index: 3; }
 .head { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-3); border-bottom: 1px solid var(--color-border); }
 .head__text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .head__name { margin: 0; font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); word-break: break-all; }

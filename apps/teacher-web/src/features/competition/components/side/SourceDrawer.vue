@@ -5,7 +5,10 @@
 <template>
   <Teleport to="body">
     <div class="sd" role="dialog" aria-modal="true" @click.self="emit('close')">
-      <aside class="sd__panel">
+      <aside class="sd__panel" :style="{ width: 'min(' + panelPx + 'px, 96vw)' }">
+        <PaneResizeHandle v-model:width="panelPx" class="sd__handle"
+          storage-key="superedu:comp-source-width" :min="340" :max="720" :initial="420"
+          edge="left" label="调整信息源抽屉宽度" />
         <header class="sd__head">
           <span class="sd__title">信息源与规程文件</span>
           <button type="button" class="sd__close" title="关闭（Esc）" @click="emit('close')">✕</button>
@@ -31,7 +34,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { PaneResizeHandle } from '@superedu/ui';
 import type { CompFile, CompPreset, CompRemoteFile, CompSource } from '../../../../app/api-client.ts';
 import PresetPicker from '../PresetPicker.vue';
 import SideRail from '../SideRail.vue';
@@ -60,6 +64,9 @@ const emit = defineEmits<{
   upload: [payload: { name: string; text: string }];
 }>();
 
+/** 抽屉宽度：信息源与规程文件条目多，420 常常不够，可拖并记住 */
+const panelPx = ref(420);
+
 function onKey(event: KeyboardEvent): void {
   if (event.key === 'Escape') emit('close');
 }
@@ -72,9 +79,10 @@ void props;
 <style scoped>
 .sd { position: fixed; inset: 0; z-index: var(--z-drawer); display: grid; justify-items: end; background: color-mix(in srgb, var(--color-mask) 60%, transparent); }
 .sd__panel {
-  width: min(420px, 96vw); height: 100%; display: flex; flex-direction: column;
+  position: relative; height: 100%; display: flex; flex-direction: column;
   background: var(--color-bg-elevated); border-left: 1px solid var(--color-border-strong); box-shadow: var(--shadow-pop);
 }
+.sd__handle { z-index: 3; }
 .sd__head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border); }
 .sd__title { font-size: var(--font-size-xs); letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary); }
 .sd__close { margin-left: auto; width: 26px; height: 26px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: transparent; color: var(--color-text-tertiary); cursor: pointer; }

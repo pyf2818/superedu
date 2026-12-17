@@ -13,7 +13,7 @@
       </div>
     </header>
 
-    <div class="set__body">
+    <div class="set__body" :style="{ '--set-nav-width': navWidth + 'px' }">
       <nav class="set__nav" aria-label="设置分区">
         <button v-for="item in visible" :key="item.key" type="button" class="set__navitem"
           :class="{ 'is-on': item.key === active }" @click="active = item.key">
@@ -25,6 +25,18 @@
         </button>
         <p v-if="!visible.length" class="set-note">没有匹配「{{ query }}」的设置项。</p>
       </nav>
+      <!-- 把手放在 body 上：nav 自己会裁剪溢出内容，放在里面拖不到 -->
+      <PaneResizeHandle
+        v-model:width="navWidth"
+        class="set__handle"
+        storage-key="superedu:settings-nav-width"
+        :min="176"
+        :max="360"
+        :initial="232"
+        edge="right"
+        placement="manual"
+        label="调整设置分区栏宽度"
+      />
 
       <main class="set__pane">
         <div class="set__inner">
@@ -49,10 +61,12 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AppButton from '../primitives/AppButton.vue';
 import AppIcon from '../primitives/AppIcon.vue';
 import AppIconButton from '../primitives/AppIconButton.vue';
+import PaneResizeHandle from '../layout/PaneResizeHandle.vue';
+import { usePaneResize } from '../layout/usePaneResize.ts';
 import { SETTINGS_SECTIONS, type SettingsContext, type SettingsSectionKey } from './types.ts';
 import GeneralSection from './sections/GeneralSection.vue';
 import AppearanceSection from './sections/AppearanceSection.vue';
-import ModelSection from './sections/ModelSection.vue';
+import ProviderSection from './sections/ProviderSection.vue';
 import NotifySection from './sections/NotifySection.vue';
 import PrivacySection from './sections/PrivacySection.vue';
 import AccountSection from './sections/AccountSection.vue';
@@ -62,6 +76,15 @@ import type { ModelCapability, SettingsPatch } from '@superedu/sdk';
 import type { ThemeMode } from '../theme/useTheme.ts';
 
 const props = defineProps<{ ctx: SettingsContext; initial?: SettingsSectionKey }>();
+
+/** 分区栏宽度：可拖拽，记得住；窄屏折成横向标签时不显示把手 */
+const { width: navWidth } = usePaneResize({
+  storageKey: 'superedu:settings-nav-width',
+  min: 176,
+  max: 360,
+  initial: 232,
+  edge: 'right',
+});
 const emit = defineEmits<{
   save: [patch: SettingsPatch];
   theme: [mode: ThemeMode];
@@ -81,8 +104,8 @@ const emit = defineEmits<{
 }>();
 
 const VIEWS = {
-  general: GeneralSection, appearance: AppearanceSection, model: ModelSection, notify: NotifySection,
-  privacy: PrivacySection, account: AccountSection, history: HistorySection, about: AboutSection,
+  general: GeneralSection, appearance: AppearanceSection, providers: ProviderSection,
+  notify: NotifySection, privacy: PrivacySection, account: AccountSection, history: HistorySection, about: AboutSection,
 };
 
 const active = ref<SettingsSectionKey>(props.initial ?? 'general');

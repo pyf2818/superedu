@@ -10,6 +10,7 @@ export interface RiskProfile {
 const TABLE: Record<string, RiskProfile> = {
   'kb.search': { tool: 'kb.search', level: 'L0', reason: '只读检索' },
   'fs.read': { tool: 'fs.read', level: 'L0', reason: '只读工作区文件' },
+  'fs.list': { tool: 'fs.list', level: 'L0', reason: '只读列目录' },
   'web.fetch': { tool: 'web.fetch', level: 'L0', reason: '只读外部公开页面' },
   'doc.write': { tool: 'doc.write', level: 'L1', reason: '工作区内生成文稿产物' },
   'page.build': { tool: 'page.build', level: 'L1', reason: '工作区内生成网页产物' },
@@ -29,6 +30,7 @@ const TABLE: Record<string, RiskProfile> = {
   'computer.screen': { tool: 'computer.screen', level: 'L0', reason: '只读截取本机屏幕留证，不改动任何应用状态' },
   'computer.execute': { tool: 'computer.execute', level: 'L3', reason: '操控真实桌面（不可逆，必须人工确认）' },
   'fs.write': { tool: 'fs.write', level: 'L2', reason: '写入工作区（非产物目录）' },
+  'fs.edit': { tool: 'fs.edit', level: 'L2', reason: '就地修改工作区已有文件' },
   'net.post': { tool: 'net.post', level: 'L3', reason: '对外发送数据' },
   'browser.policy': { tool: 'browser.policy', level: 'L0', reason: '只读探测通道与站点边界' },
   'browser.fill': { tool: 'browser.fill', level: 'L2', reason: '在真实浏览器填报字段（尚未提交，可人工复核）' },
@@ -41,6 +43,11 @@ const TABLE: Record<string, RiskProfile> = {
   'memory.save': { tool: 'memory.save', level: 'L1', reason: '写入用户级记忆库（自动脱敏）' },
   'memory.search': { tool: 'memory.search', level: 'L0', reason: '只读检索记忆' },
   'memory.forget': { tool: 'memory.forget', level: 'L1', reason: '删除用户记忆条目' },
+  'skill.list': { tool: 'skill.list', level: 'L0', reason: '只读列出工作区技能' },
+  'skill.save': { tool: 'skill.save', level: 'L1', reason: '工作区内保存技能（SKILL.md）' },
+  'workflow.list': { tool: 'workflow.list', level: 'L0', reason: '只读列出工作区工作流' },
+  'workflow.get': { tool: 'workflow.get', level: 'L0', reason: '只读读取工作流步骤' },
+  'workflow.save': { tool: 'workflow.save', level: 'L1', reason: '工作区内保存工作流' },
   'visual.build': { tool: 'visual.build', level: 'L1', reason: '工作区内生成 3D 互动课件产物' },
   'image.generate': { tool: 'image.generate', level: 'L2', reason: '调用外部生图接口并落盘图片（有外部网络与计费影响）' },
   // Claude Code 对齐工具（SUPEREDU_CC_TOOLS=1 时启用）的分级
@@ -105,4 +112,18 @@ export function classify(tool: string, args: Record<string, unknown>): RiskProfi
 
 export function needsHuman(level: RiskLevel): boolean {
   return level === 'L3';
+}
+
+/**
+ * 按执行模式决定这个级别要不要人工确认：
+ * auto  只问 L3 危险操作；
+ * semi  同 auto（计划确认另走 planApprovalRequired，不在此处）；
+ * manual 每个非只读动作都问（L1/L2/L3）。
+ * L0 只读与 L4 永久禁止都不需要确认。任何模式都不能把 L3 放成免确认。
+ */
+export function shouldAsk(level: RiskLevel, execMode: 'auto' | 'semi' | 'manual' = 'semi'): boolean {
+  if (level === 'L0') return false;
+  if (level === 'L4') return false;
+  if (execMode === 'manual') return true;
+  return needsHuman(level);
 }

@@ -8,17 +8,38 @@ import { join } from 'node:path';
 import type { ModelPref } from '../../../../packages/sdk/src/index.ts';
 import { mask, prefsDir, readSecrets } from './settings-prefs.ts';
 import { probeModel } from './settings-probe.ts';
+import { checkProbeUrl } from './settings-url-guard.ts';
 
 export const PULL_TIMEOUT_MS = 8000;
 export const MAX_MODELS = 200;
 
 export type ProviderKind = 'openai-compat' | 'ollama' | 'custom';
 
+/**
+ * 模型能力位：一个供应商下的模型按用途分类，不再另开一套「生图模型」配置。
+ * chat=对话与推理；image=出图；embedding=向量化（检索用）。
+ */
+export type ModelCapabilityKind = 'chat' | 'image' | 'embedding';
+
+export const MODEL_CAPABILITIES: ModelCapabilityKind[] = ['chat', 'image', 'embedding'];
+
+export const MODEL_CAPABILITY_LABELS: Record<ModelCapabilityKind, string> = {
+  chat: '对话',
+  image: '生图',
+  embedding: '向量',
+};
+
+/** 外部输入与历史数据都可能缺这个字段：认不出的一律按对话处理，不猜成生图 */
+export function modelCapabilityOf(raw: unknown): ModelCapabilityKind {
+  return raw === 'image' || raw === 'embedding' ? raw : 'chat';
+}
+
 export interface ProviderModel {
   id: string;
   label: string;
   contextLength?: number;
   enabled: boolean;
+  capability: ModelCapabilityKind;
 }
 
 export interface ProviderStatus {
@@ -53,7 +74,14 @@ export function readProviders(root: string, userId: string): ProviderRecord[] {
   if (!existsSync(file)) return [];
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as { items?: ProviderRecord[] };
-    return Array.isArray(parsed.items) ? parsed.items : [];
+    const items = Array.isArray(parsed.items) ? parsed.items : [];
+    // 历史文件没有能力位字段：读的时候补齐，避免每个调用点自己判空
+    return items.map((item) => ({
+      ...item,
+      models: Array.isArray(item.models)
+        ? item.models.map((m) => ({ ...m, capability: modelCapabilityOf(m.capability) }))
+        : [],
+    }));
   } catch {
     return [];
   }
@@ -99,7 +127,7 @@ export function normalizeBase(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  const isLocal = /^(localhost|127\.|0\.0\.0\.0|\[?::1\]?|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/i.test(trimmed);
+  const isLocal = /^(localhost|127\.|0\.0\.0\.0|\[?::1\]?|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(trimmed);
   return (isLocal ? 'http://' : 'https://') + trimmed;
 }
 
@@ -115,19 +143,24 @@ interface RawModel {
 function toModel(item: unknown): ProviderModel | null {
   const obj = item as RawModel;
   // 远端清单是外部输入：去掉控制字符、限 120 字，防止恶意 provider 塞超长/怪字符进 .providers.json 再回显给每个 API 响应
+  // eslint-disable-next-line no-control-regex -- 有意过滤控制字符
   const id = String(obj.id ?? obj.name ?? obj.model ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120);
   if (!id) return null;
   const context = obj.context_length ?? obj.context_window;
   const hasContext = typeof context === 'number' && Number.isFinite(context);
-  return { id, label: id, ...(hasContext ? { contextLength: context } : {}), enabled: true };
+  return { id, label: id, ...(hasContext ? { contextLength: context } : {}), enabled: true, capability: 'chat' };
 }
 
 async function attemptPull(url: string, headers: Record<string, string>, signal: AbortSignal): Promise<PullResult> {
+  const blocked = await checkProbeUrl(url);
+  if (blocked) return { ok: false, message: blocked, latencyMs: 0 };
   const t0 = Date.now();
-  const res = await fetch(url, { headers, signal });
+  const res = await fetch(url, { headers, signal, redirect: 'manual' });
+  if (res.status >= 300 && res.status < 400) {
+    return { ok: false, message: '接口不允许重定向（HTTP ' + res.status + '）', latencyMs: Date.now() - t0 };
+  }
   if (!res.ok) {
-    const text = (await res.text()).slice(0, 180);
-    return { ok: false, message: 'HTTP ' + res.status + '（' + url + '）：' + text, latencyMs: Date.now() - t0 };
+    return { ok: false, message: 'HTTP ' + res.status + '（' + url + '）', latencyMs: Date.now() - t0 };
   }
   const body = (await res.json()) as { data?: unknown; models?: unknown };
   const list = Array.isArray(body.data) ? body.data : Array.isArray(body.models) ? body.models : [];
@@ -169,17 +202,23 @@ async function reachabilityStatus(record: ProviderRecord, key: string): Promise<
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PULL_TIMEOUT_MS);
+  const target = record.baseUrl + '/models';
+  const blocked = await checkProbeUrl(target);
+  if (blocked) {
+    clearTimeout(timer);
+    return { state: 'failed', detail: blocked, at: new Date().toISOString() };
+  }
   try {
-    const res = await fetch(record.baseUrl + '/models', {
+    const res = await fetch(target, {
       headers: key ? { authorization: 'Bearer ' + key } : {},
+      redirect: 'manual',
       signal: controller.signal,
     });
     const latencyMs = Date.now() - started;
     if (res.ok) {
       return { state: 'ok', detail: '接口可达（/models 200），但清单为空、还没启用模型，未跑推理探针', latencyMs, at: new Date().toISOString() };
     }
-    const text = (await res.text()).slice(0, 180);
-    return { state: 'failed', detail: 'HTTP ' + res.status + '：' + text, latencyMs, at: new Date().toISOString() };
+    return { state: 'failed', detail: 'HTTP ' + res.status, latencyMs, at: new Date().toISOString() };
   } catch (err) {
     return { state: 'failed', detail: err instanceof Error ? err.message : String(err), latencyMs: Date.now() - started, at: new Date().toISOString() };
   } finally {

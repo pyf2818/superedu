@@ -16,6 +16,7 @@ import { memoryTools } from './memory.ts';
 import { locateTools } from './locate.ts';
 import { visualTools } from './visual.ts';
 import { imageTools } from './image.ts';
+import { agentKitTools } from './agent-kit.ts';
 import { protocolSpecs } from '../protocol/index.ts';
 import type { ProtocolDeps } from '../protocol/types.ts';
 import { applyProfile, selectCoreTools } from './profiles.ts';
@@ -58,6 +59,7 @@ export function createToolRegistry(extra: ToolSpec[] = [], protocolDeps?: Protoc
     ...fsTools, ...kbTools, ...docTools, ...pageTools, ...sheetTools, ...webTools, ...outboundTools,
     ...competitionTools, ...computerTools, ...browserTools, ...officeTools,
     ...memoryTools, ...locateTools, ...visualTools, ...imageTools,
+    ...agentKitTools,
     ...protocol,
     ...extra,
   ];

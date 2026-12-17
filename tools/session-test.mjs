@@ -172,7 +172,7 @@ ok('游客可以发消息', guestMsg.status === 202);
 const sessionFile = join(root, 'data', 'sessions.json');
 const persisted = existsSync(sessionFile) ? JSON.parse(readFileSync(sessionFile, 'utf8')) : { sessions: [] };
 ok('正式会话已落盘', persisted.sessions.some((s) => s.id === sessionId));
-ok('游客会话不落盘（游客数据不入库）', !persisted.sessions.some((s) => s.id === guestSessionBody.session.id));
+ok('游客会话也落盘（数据入库）', persisted.sessions.some((s) => s.id === guestSessionBody.session.id));
 
 server.close();
 // 临时目录清理可能撞上仍被占用的浏览器 profile 锁：清理失败不算测试失败

@@ -1,5 +1,6 @@
 /** TaskOutput / TaskStop / Agent / Skill：后台任务读取与终止、子智能体委派、技能调用 */
 import { existsSync, readFileSync } from 'node:fs';
+import { loadSkills } from '../../tools/skills-store.ts';
 import { join } from 'node:path';
 import type { JsonSchema, ProtocolContext, Tool } from '../types.ts';
 import { buildTool } from '../types.ts';
@@ -195,7 +196,7 @@ export const skillTool: Tool<JsonSchema> = buildTool({
   },
   async call(args, ctx) {
     const name = String(args.skill).replace(/^\//, '');
-    const skills = ctx.deps.skills ?? [];
+    const skills = ctx.deps.skills?.length ? ctx.deps.skills : loadSkills(ctx.workspaceRoot);
     const hit = skills.find((s) => s.name === name || s.name.endsWith('/' + name));
     if (!hit) throw new Error('技能不存在：' + name + '；可用技能：' + (skills.map((s) => s.name).join(', ') || '(未装载)'));
     const body = args.args ? hit.body + '\n\n[参数] ' + String(args.args) : hit.body;
@@ -204,8 +205,8 @@ export const skillTool: Tool<JsonSchema> = buildTool({
         success: true,
         commandName: hit.name,
         status: 'inline',
-        allowedTools: hit.allowedTools,
-        model: hit.model,
+        allowedTools: (hit as { allowedTools?: string[] }).allowedTools,
+        model: (hit as { model?: string }).model,
         result: body.slice(0, 8_000),
         description: hit.description,
       },

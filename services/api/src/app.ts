@@ -8,6 +8,7 @@ import { createKbStore } from './kb/store.ts';
 import { registerArtifactRoutes } from './routes/artifacts.ts';
 import { registerDocRoutes } from './routes/docs.ts';
 import { registerAuthRoutes } from './routes/auth.ts';
+import { registerAuthDemoRoutes } from './routes/auth-demo.ts';
 import { registerOidcRoutes } from './routes/auth-oidc.ts';
 import { registerKbRoutes } from './routes/kb.ts';
 import { registerKbManageRoutes } from './routes/kb-manage.ts';
@@ -32,6 +33,7 @@ import { createAuditStore } from './audit/store.ts';
 import { createOrgStore } from './org/store.ts';
 import { createSafetyStore } from './safety/review.ts';
 import { registerPracticeRoutes } from './routes/practice.ts';
+import { registerStudyRoutes } from './routes/study.ts';
 import { initialPracticeState, mergeSeedContent } from './practice/seeds.ts';
 import { createPracticeService, type PracticeService } from './practice/service.ts';
 import { createPracticeStore } from './practice/store.ts';
@@ -40,6 +42,8 @@ import { registerPlazaWorkRoutes } from './routes/plaza-work.ts';
 import { registerPlazaReportRoutes } from './routes/plaza-reports.ts';
 import { applyModeration } from './routes/plaza-store.ts';
 import { registerSettingsRoutes } from './routes/settings.ts';
+import { registerProviderRoutes } from './routes/settings-providers.ts';
+import { registerProviderActionRoutes } from './routes/settings-providers-actions.ts';
 import { registerSettingsVersionRoutes } from './routes/settings-history.ts';
 import { loadSavedModelEnv, loadSavedRouting, savedProfileApplied } from './model-profile.ts';
 import { registerMetaRoutes } from './routes/meta.ts';
@@ -91,7 +95,7 @@ export function createApp(opts: AppOptions): App {
   const auth = createAuthService(authStore);
   const router = createRouter(auth);
   const audit = createAuditStore(opts.dataDir);
-  // 游客试用：独立工作区 + 独立运行时；启动即清空上次进程留下的试用目录（游客数据本来就不入库）
+  // 早期试用沙箱（.trial）已停用：游客数据改落正式工作区，这里只在启动时清一次历史残留
   const trials = createTrialPool({
     root: join(opts.workspaceRoot, '.trial'),
     env: modelEnv,
@@ -110,15 +114,34 @@ export function createApp(opts: AppOptions): App {
     boundRuntimes.set(key, made);
     return made;
   };
+  // 游客不再用临时沙箱：固定游客身份落在 users/<id> 下，与正式账号同库，登出与重启都不清理
+  const guestRootOf = (userId?: string): string | null => (userId ? join(opts.workspaceRoot, 'users', userId) : null);
   const runtimeFor = (identity: { userId?: string; guest?: boolean; trialId?: string } | null): Runtime => {
-    if (identity?.guest && identity.trialId) return trials.runtimeFor(identity.trialId);
+    if (identity?.guest) {
+      const dir = guestRootOf(identity.userId);
+      if (dir) return runtimeAtBound(dir);
+    }
     const bound = identity?.userId ? workspaces.boundPath(identity.userId) : null;
     return bound ? runtimeAtBound(bound) : runtime;
   };
   const rootFor = (identity: { userId?: string; guest?: boolean; trialId?: string } | null): string => {
-    if (identity?.guest && identity.trialId) return trials.rootFor(identity.trialId);
+    if (identity?.guest) {
+      const dir = guestRootOf(identity.userId);
+      if (dir) return dir;
+    }
     const bound = identity?.userId ? workspaces.boundPath(identity.userId) : null;
     return bound ?? opts.workspaceRoot;
+  };
+  // 资料库专用：未绑定工作区的用户隔离到 users/<id> 子目录，防止所有登录用户共用同一个
+  // 共享工作区互相改到别人的条目；旧共享根的数据不搬走，仍由列表按需只读合并进来
+  const libraryRootFor = (identity: { userId?: string; guest?: boolean; trialId?: string } | null): string => {
+    if (identity?.guest) {
+      const dir = guestRootOf(identity.userId);
+      if (dir) return dir;
+    }
+    const bound = identity?.userId ? workspaces.boundPath(identity.userId) : null;
+    if (bound) return bound;
+    return identity?.userId ? join(opts.workspaceRoot, 'users', identity.userId) : opts.workspaceRoot;
   };
   const practiceStore = createPracticeStore(join(opts.dataDir, 'practice.json'), initialPracticeState());
   // 题库随版本扩容时补齐缺失题目（不动学生已有作答与错题）
@@ -134,17 +157,16 @@ export function createApp(opts: AppOptions): App {
   registerCurriculumRoutes(router, curriculum, audit);
   registerAuthRoutes(router, auth, audit, {
     env,
-    // 游客登出：立刻销毁试用沙箱，避免「退出后产物还在磁盘上」；同时清掉其会话（只在内存里）
-    onGuestEnd: (trialId) => {
-      trials.dispose(trialId);
-      sessions.dropUser('u-' + trialId);
-    },
   });
+  // 演示账号清单（默认关闭）：前端包不带明文口令，需要展示时由这个接口下发
+  registerAuthDemoRoutes(router, { env });
   // 统一身份认证（OIDC）：配了 SUPEREDU_OIDC_* 才挂真入口，没配就是 501，不留旁路
   registerOidcRoutes(router, auth, audit, oidcConfigFromEnv(opts.env ?? {}));
   registerKbRoutes(router, kb, safety);
   registerKbManageRoutes(router, kb, audit);
   registerPracticeRoutes(router, practice, practiceStore, opts.workspaceRoot, audit, safety);
+  // 助学 Agent 的上下文与产物沉淀：错题/报告/可见库都从既有服务读，不另建数据
+  registerStudyRoutes(router, { practice, kb, curriculum, audit, artifactRoot: rootFor, libraryRoot: libraryRootFor });
   registerTaskRoutes(router, runtimeFor, kb, audit);
   registerTaskActionRoutes(router, runtimeFor, audit);
   registerSessionRoutes(router, runtimeFor, kb, audit, sessions);
@@ -153,7 +175,8 @@ export function createApp(opts: AppOptions): App {
   // 右侧文件编辑器的读写入口：只碰 artifacts/ 与 uploads/ 里的已有文件
   registerDocRoutes(router, rootFor, audit);
   registerInputRoutes(router, rootFor, audit);
-  registerLibraryRoutes(router, rootFor, audit);
+  // 资料库用独立根解析：未绑定用户隔离到 users/<id>，共享旧根仅用于按需只读合并
+  registerLibraryRoutes(router, libraryRootFor, rootFor, audit);
   // 赛事定时巡检：复用既有采集链，失败源的 lastError 由 collect 落盘，这里只汇总并审计通知
   // 规则抽取零命中时用模型补救（草稿逐条按原文校验，绝不编造日期）；没配模型就只用规则
   const extractProvider = providers.find((p) => p.available() && p.capabilities.includes('fast.chat'))
@@ -185,6 +208,8 @@ export function createApp(opts: AppOptions): App {
   registerPlazaWorkRoutes(router, opts.workspaceRoot, rootFor);
   registerPlazaReportRoutes(router, opts.workspaceRoot, safety);
   registerSettingsRoutes(router, opts.workspaceRoot, () => runtime.modelState().label, () => savedProfileApplied(opts.workspaceRoot, opts.env ?? {}), audit, runtime, env);
+  registerProviderRoutes(router, opts.workspaceRoot, audit);
+  registerProviderActionRoutes(router, opts.workspaceRoot, audit);
   registerSettingsVersionRoutes(router, opts.workspaceRoot, audit);
   registerGovernanceRoutes(router, audit, opts.workspaceRoot);
   registerCockpitRoutes(router, runtime, audit, opts.workspaceRoot);

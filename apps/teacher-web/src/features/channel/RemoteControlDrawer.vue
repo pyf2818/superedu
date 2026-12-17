@@ -1,7 +1,10 @@
 <template>
   <transition name="rc-fade">
     <div v-if="open" class="rc-backdrop" @click.self="emit('close')">
-      <aside class="rc-panel" role="dialog" aria-label="电脑控制遥控器">
+      <aside class="rc-panel" role="dialog" aria-label="电脑控制遥控器" :style="{ width: 'min(' + panelPx + 'px, 96vw)' }">
+        <PaneResizeHandle v-model:width="panelPx" class="rc-handle"
+          storage-key="superedu:remote-control-width" :min="360" :max="720" :initial="440"
+          edge="left" label="调整遥控器宽度" />
         <header class="rc-head">
           <div>
             <h2>电脑控制 · 遥控器</h2>
@@ -67,7 +70,7 @@ node services/local-agent/src/main.ts</pre>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { AppTag } from '@superedu/ui';
+import { AppTag, PaneResizeHandle } from '@superedu/ui';
 import ActionComposer from './ActionComposer.vue';
 import AuthCard from './AuthCard.vue';
 import PlanPanel from './plan/PlanPanel.vue';
@@ -80,6 +83,8 @@ const emit = defineEmits<{ close: [] }>();
 const ch = useComputerChannel();
 const tab = ref<'single' | 'plan'>('single');
 const planBusy = ref(false);
+/** 遥控器宽度：授权卡与执行结果都比较长，默认 440 可拖并记住 */
+const panelPx = ref(440);
 const kindLabels = computed(() => (ch.status.value?.allowKinds ?? []).map((k) => KIND_LABEL[k] ?? k).join(' / ') || '—');
 
 // 每次打开都重新读状态：代理可能刚被停掉，界面不能停在上一次的「就绪」
@@ -89,7 +94,8 @@ onMounted(() => { if (props.open) void ch.refresh(); });
 
 <style scoped>
 .rc-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.32); display: flex; justify-content: flex-end; z-index: 60; }
-.rc-panel { width: min(440px, 96vw); height: 100%; overflow-y: auto; background: var(--color-surface, #fff); padding: 18px 18px 28px; display: flex; flex-direction: column; gap: 14px; }
+.rc-panel { position: relative; height: 100%; overflow-y: auto; background: var(--color-surface, #fff); padding: 18px 18px 28px; display: flex; flex-direction: column; gap: 14px; }
+.rc-handle { z-index: 3; }
 .rc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .rc-head-side { display: flex; align-items: center; gap: 8px; }
 .rc-refresh { border: 1px solid var(--color-border, #e3e6ea); background: transparent; color: var(--color-text-secondary, #4a5260); border-radius: 8px; padding: 4px 8px; font-size: 12px; cursor: pointer; }

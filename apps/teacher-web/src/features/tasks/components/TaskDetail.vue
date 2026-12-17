@@ -47,7 +47,7 @@ const emit = defineEmits<{ approve: []; reject: []; cancel: [] }>();
 .arts { margin: 0 0 var(--space-2); padding-left: var(--space-4); font-size: var(--font-size-xs); }
 .link { color: var(--color-primary); }
 .acts { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
-.warn { font-size: var(--font-size-xs); color: var(--color-warning, var(--color-text)); }
+.warn { font-size: var(--font-size-xs); color: var(--color-warning, var(--color-text-primary)); }
 .summary { margin-top: var(--space-2); padding: var(--space-2); font-size: var(--font-size-xs);
   border: 1px solid var(--color-border); border-radius: var(--radius-sm); white-space: pre-wrap; }
 .hint { font-size: var(--font-size-xs); color: var(--color-text-tertiary); margin-bottom: var(--space-2); }

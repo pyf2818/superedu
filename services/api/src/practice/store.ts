@@ -52,6 +52,8 @@ export interface WrongRecord {
   lastAt: number;
   lastChosen: string[];
   resolvedAt?: number;
+  /** 非题库错题（助学 Agent 对话里记下的自测错题）：题干与解析直接随记录存，不再回查题库 */
+  custom?: { stem: string; knowledgePoint: string; answer: string[]; explanation: string };
 }
 
 export interface PracticeState {

@@ -102,3 +102,39 @@ export function createLibraryShare(id: string, days = 0): Promise<{ token: strin
 export function revokeLibraryShare(token: string): Promise<{ ok: boolean }> {
   return api.post('/library/share/revoke', { token });
 }
+/* --------------------------------- 多格式上传 / 导出 / 正文（知识库合并后统一走这里） */
+
+export interface ExtractInfo {
+  status: 'text' | 'extracted' | 'unsupported';
+  note: string;
+  chars: number;
+}
+
+/** base64 直传：pdf、docx、xlsx、pptx、图片等都能进来；后端按格式抽取正文 */
+export function uploadLibraryFileBinary(name: string, dataBase64: string): Promise<{ item: LibraryItem; extract: ExtractInfo }> {
+  return api.post('/library/upload-file', { name, dataBase64 });
+}
+
+/** 导出原件（浏览器触发下载，二进制安全） */
+export function libraryExportUrl(id: string): string {
+  return api.url('/library/export?id=' + encodeURIComponent(id));
+}
+
+/** 取可检索正文；unsupported 时 text 为空、note 说明原因 */
+export function fetchLibraryText(id: string): Promise<{ name: string; text: string; status: ExtractInfo['status']; note: string }> {
+  return api.get('/library/text?id=' + encodeURIComponent(id));
+}
+
+/** 把本地 File 读成 base64（不带 data: 前缀） */
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('读取本地文件失败：' + file.name));
+    reader.onload = () => {
+      const result = String(reader.result ?? '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.readAsDataURL(file);
+  });
+}

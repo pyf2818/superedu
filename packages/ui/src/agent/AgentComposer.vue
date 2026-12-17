@@ -3,43 +3,40 @@
   支持 / 快捷指令、@ 上下文引入、推理强度（低/中/高）、语音输入、知识库/工作区配置与 + 更多设置。
 -->
 <template>
-  <div class="composer">
+  <div ref="composerEl" class="composer">
     <div class="composer__box" :class="{ 'is-focus': focused, 'is-busy': busy }">
-      <ComposerSlashMenu v-if="quickMode" :mode="quickMode" :items="quickItems" @pick="applyQuick" />
-
+      <ComposerSlashMenu v-if="quickMode && quickItems.length" :mode="quickMode" :items="quickItems" :active="quickIndex" @pick="applyQuick" />
       <textarea
         ref="inputEl"
         v-model="draft"
         class="composer__input"
-        rows="3"
+        rows="2"
         :placeholder="placeholder"
         @focus="focused = true"
         @blur="focused = false"
-        @keydown.ctrl.enter.prevent="send"
-        @keydown.meta.enter.prevent="send"
+        @keydown="onKeydown"
       />
-
       <div class="composer__tools">
         <button type="button" class="tool" :class="{ 'is-on': menuOpen }" :title="menuOpen ? '收起设置' : '更多设置：分组、权限、工作空间、能力'" @click="toggleMenu">
           <AppIcon name="plus" :size="15" />
         </button>
+        <div class="mode" role="group" aria-label="执行模式">
+          <button
+            v-for="item in EXEC_MODES"
+            :key="item.value"
+            type="button"
+            class="mode__item"
+            :class="{ 'is-on': execMode === item.value }"
+            :title="item.hint"
+            @click="setExecMode(item.value)"
+          >{{ item.label }}</button>
+        </div>
         <button type="button" class="tool tool--chip" :class="{ 'is-on': chatOptions.team }" title="切换专家团协同" @click="toggleTeam">
           <AppIcon name="zap" :size="13" />
           <span>{{ chatOptions.team ? '专家团协同' : '单智能体' }}</span>
         </button>
-        <button type="button" class="tool tool--chip" :class="{ 'is-on': canWrite }" title="切换工作区读写权限" @click="toggleSandbox">
-          <AppIcon name="shield" :size="13" />
-          <span>{{ canWrite ? '自动执行' : '只读预览' }}</span>
-        </button>
-        <span v-if="backgroundTasks.running" class="tool tool--note" :title="'服务端在跑的任务：' + backgroundTasks.running + ' 个'">
-          <span class="dot" />{{ backgroundTasks.running }} 个在跑
-        </span>
         <span class="spacer" />
-        <button type="button" class="effort" :title="'当前推理强度：' + effortLabel + '（点击切换）'" @click="cycleEffort">
-          <span class="effort__model">{{ modelLabel }}</span>
-          <span class="effort__sep">·</span>
-          <span class="effort__lvl">{{ effortLabel }}</span>
-        </button>
+        <ModelPicker :model="model" @select="onModelSelect" />
         <button v-if="voice.supported" type="button" class="tool" :class="{ 'is-on': voice.listening.value }" title="语音输入" @click="voice.toggle()">
           <AppIcon name="mic" :size="15" />
         </button>
@@ -47,7 +44,6 @@
           <AppIcon name="send" :size="15" />
         </button>
       </div>
-
       <div v-if="menuOpen" class="menu">
         <div class="menu__row">
           <span class="menu__k">工作空间</span>
@@ -67,44 +63,56 @@
         </div>
       </div>
     </div>
-
     <div class="composer__meta">
-      <button v-if="$slots.options" type="button" class="meta" @click="openOptions">
-        <AppIcon name="book" :size="12" /> {{ optionsLabel }} <AppIcon name="chevronDown" :size="12" />
+      <button
+        v-if="$slots.options"
+        type="button"
+        class="meta meta--btn"
+        :class="{ 'is-on': menuOpen && optionsOpen }"
+        :aria-expanded="menuOpen && optionsOpen"
+        :title="menuOpen && optionsOpen ? '收起检索范围' : '设置检索范围'"
+        @click="openOptions"
+      >
+        <AppIcon name="book" :size="12" /> {{ optionsLabel }}
+        <AppIcon :name="menuOpen && optionsOpen ? 'chevronDown' : 'chevronRight'" :size="12" />
       </button>
-      <span v-if="workspace" class="meta meta--static">工作区：{{ workspace.split(/[/\\]/).pop() || workspace }}</span>
+      <!-- 工作空间放在输入框左下方：点一下直接弹本机目录选择，选完就是当前空间 -->
+      <button
+        type="button"
+        class="meta meta--btn"
+        :title="workspacePath ? '工作空间：' + workspacePath + '（点击切换到别的本地文件夹）' : '还没有连接工作空间，点击选择本地文件夹'"
+        @click="pickerOpen = true"
+      >
+        <AppIcon name="folder" :size="12" />
+        {{ workspacePath ? '工作空间：' + workspaceName : '连接工作空间' }}
+      </button>
       <span v-if="progress" class="meta meta--static">任务进程 {{ progress.done }}/{{ progress.total }}</span>
-      <span class="meta meta--right">Ctrl+Enter 发送 · 输入 / 或 @ 唤起快捷菜单</span>
+      <span class="meta meta--right">Enter 发送 · Shift+Enter 换行</span>
     </div>
+    <WorkspacePicker :open="pickerOpen" :current="workspacePath" :show-reset="workspaceBound" @close="onWorkspacePicked" />
   </div>
 </template>
-
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { CapabilityCatalog, ReasoningEffort } from '@superedu/sdk';
+import type { ExecMode } from './chat-options.ts';
 import AppIcon from '../primitives/AppIcon.vue';
+import ModelPicker from './ModelPicker.vue';
 import AgentCapabilityPanel from './AgentCapabilityPanel.vue';
 import AgentComposerWorkspace from './AgentComposerWorkspace.vue';
-import ComposerSlashMenu, { type QuickInsertItem } from './ComposerSlashMenu.vue';
-import { backgroundTasks, chatOptions, refreshBackgroundTasks } from './chat-options.ts';
+import ComposerSlashMenu from './ComposerSlashMenu.vue';
+import WorkspacePicker from './WorkspacePicker.vue';
+import { baseName, chatOptions, refreshWorkspace } from './chat-options.ts';
+import { rememberSpace } from './workspace-spaces.ts';
 import { useVoiceInput } from './useVoiceInput.ts';
-
-const SLASH_COMMANDS: QuickInsertItem[] = [
-  { trigger: '/boppps', label: 'BOPPPS 教学设计', desc: '导入-目标-前测-参与-后测-总结六段教案', insert: '请按 BOPPPS 六段式教学法设计完整教案：' },
-  { trigger: '/3d', label: '生成 3D / 交互演示', desc: '单文件 HTML5/Three.js 可交互动画课件', insert: '请编写单文件可交互可视化动画网页，包含分步控制与随堂自测：' },
-  { trigger: '/outline', label: '先出大纲待确认', desc: 'Plan Mode：确认结构后再批量渲染课件', insert: '请先给出详细结构大纲供我确认，再生成后续完整产物：' },
-  { trigger: '/verify', label: '交叉核对与校验', desc: '对照目标与数据一致性逐项检查', insert: '请核对当前工作区产物与源数据的一致性并标注问题：' },
-];
-
-const AT_ITEMS: QuickInsertItem[] = [
-  { trigger: '@知识库', label: '检索已选知识库', desc: '强制从课程知识库取证并带 [n] 引用', insert: '请优先检索已选知识库并标注 [n] 原文出处，' },
-  { trigger: '@工作区', label: '读取工作区文件', desc: '先扫描工作区目录再动手', insert: '请先列出并读取本机工作区里的相关文件，' },
-];
+import { parseQuickDraft, type QuickInsertItem } from './slash-items.ts';
+import type { MindAgentId } from './agent-mind.ts';
 
 const props = withDefaults(defineProps<{
   modelValue?: string;
   placeholder?: string;
   model?: string;
+  mode?: ExecMode;
   workspace?: string;
   sandbox?: 'read-only' | 'workspace-write';
   reasoningEffort?: ReasoningEffort;
@@ -114,10 +122,13 @@ const props = withDefaults(defineProps<{
   catalog?: CapabilityCatalog | null;
   catalogError?: string;
   progress?: { done: number; total: number } | null;
+  /** 哪个 Agent 在说话：斜杠列表要按它读技能库/工作流库 */
+  agentId?: MindAgentId;
 }>(), {
   modelValue: '',
   placeholder: '发消息或输入 / 快捷指令、@ 引入知识库与文件…',
   model: '',
+  mode: undefined,
   workspace: '',
   sandbox: 'workspace-write',
   reasoningEffort: 'medium',
@@ -127,6 +138,7 @@ const props = withDefaults(defineProps<{
   catalog: null,
   catalogError: '',
   progress: null,
+  agentId: undefined,
 });
 
 const emit = defineEmits<{
@@ -134,57 +146,144 @@ const emit = defineEmits<{
   submit: [payload: { prompt: string; sandbox: 'read-only' | 'workspace-write'; reasoningEffort: ReasoningEffort }];
   'update:sandbox': [mode: 'read-only' | 'workspace-write'];
   'update:reasoningEffort': [effort: ReasoningEffort];
+  'select-model': [payload: { providerId: string; model: string }];
+  'update:mode': [mode: ExecMode];
+  /** 选中 /skill-create 或 /skill-workflow：请求打开对话式构建器 */
+  'open-builder': [mode: 'skill' | 'workflow'];
 }>();
 
+/** 执行模式只保留两档：全部权限（auto，除危险操作外不打断）／自动（semi，计划先确认一次，执行全自动） */
+const EXEC_MODES: Array<{ value: ExecMode; label: string; hint: string }> = [
+  { value: 'auto', label: '全部权限', hint: '除危险操作外不再打断你' },
+  { value: 'semi', label: '自动', hint: '计划先确认，执行过程自动完成' },
+];
+const normalizeMode = (mode: ExecMode | undefined): ExecMode => (mode === 'auto' ? 'auto' : 'semi');
+// 没传 mode 时跟共享选项保持一致（默认全部权限 auto），别把界面钉死在「自动」而实际提交另一档
+const execMode = ref<ExecMode>(normalizeMode(props.mode ?? chatOptions.execMode));
+function setExecMode(next: ExecMode): void {
+  const mode = normalizeMode(next);
+  if (execMode.value === mode) return;
+  execMode.value = mode;
+  emit('update:mode', mode); emit('update:sandbox', 'workspace-write');
+  // 写入共享对话选项并持久化：submitOptions() 提交带 execMode；选 auto 不应被刷新重置回 semi 再逐步点确认
+  chatOptions.execMode = mode;
+  try { localStorage.setItem('superedu:exec-mode', mode); } catch { /* noop */ }
+}
+watch(() => props.mode, (next) => { if (next === undefined) return; const mode = normalizeMode(next); if (mode !== execMode.value) execMode.value = mode; });
+
+const pickedModel = ref('');
+function onModelSelect(payload: { providerId: string; model: string }): void {
+  pickedModel.value = payload.model;
+  emit('select-model', payload);
+}
+
 const draft = ref(props.modelValue || props.initialPrompt);
-const effort = ref<ReasoningEffort>(props.reasoningEffort);
 const focused = ref(false);
 const menuOpen = ref(false);
 const capOpen = ref(false);
 const optionsOpen = ref(false);
+const pickerOpen = ref(false);
+const composerEl = ref<HTMLElement | null>(null);
 const inputEl = ref<HTMLTextAreaElement | null>(null);
 const voice = useVoiceInput((t) => { draft.value = draft.value ? draft.value + ' ' + t : t; });
+/** 以服务端当前绑定为准：页面传进来的 workspace 只是首屏快照，切换空间后不会自己变 */
+const workspacePath = computed(() => chatOptions.workspace || props.workspace || '');
+const workspaceName = computed(() => baseName(workspacePath.value || ''));
+const workspaceBound = computed(() => chatOptions.workspaceBound);
 
-onMounted(() => { void refreshBackgroundTasks(); });
+/** 点空白处收起设置面板：面板自己不会吃掉点击，用户点到正文就该收 */
+function onDocDown(event: MouseEvent): void {
+  if (!menuOpen.value) return;
+  const el = composerEl.value;
+  if (el && event.target instanceof Node && el.contains(event.target)) return;
+  menuOpen.value = false;
+  capOpen.value = false;
+  optionsOpen.value = false;
+}
+
+/** 选完目录：记进本机空间列表并成为当前空间；恢复默认时只刷新不记录 */
+async function onWorkspacePicked(): Promise<void> {
+  pickerOpen.value = false;
+  await refreshWorkspace();
+  if (chatOptions.workspaceBound && chatOptions.workspace) rememberSpace(chatOptions.workspace);
+}
+
+onMounted(() => { document.addEventListener('mousedown', onDocDown); window.addEventListener('superedu:fill-prompt', onFillPrompt); });
+onBeforeUnmount(() => { document.removeEventListener('mousedown', onDocDown); window.removeEventListener('superedu:fill-prompt', onFillPrompt); });
+function onFillPrompt(ev: Event): void { const t = (ev as CustomEvent<string>).detail; if (t) fill(t); }
 watch(() => props.modelValue, (v) => { if (v !== draft.value) draft.value = v; });
 watch(draft, (v) => emit('update:modelValue', v));
 watch(() => props.initialPrompt, (v) => { if (v && (!draft.value || draft.value === v)) draft.value = v; });
-watch(() => props.reasoningEffort, (v) => { if (v) effort.value = v; });
 
 const canWrite = computed(() => props.sandbox !== 'read-only');
-const modelLabel = computed(() => (props.model ? props.model.replace(/（.*$/, '') : '未配置模型'));
-const effortLabel = computed(() => (effort.value === 'high' ? '高推理' : effort.value === 'low' ? '快速' : '均衡'));
-const quickMode = computed<'slash' | 'at' | null>(() => {
-  const t = draft.value;
-  if (t.endsWith('/')) return 'slash';
-  if (t.endsWith('@')) return 'at';
-  return null;
-});
-const quickItems = computed(() => (quickMode.value === 'slash' ? SLASH_COMMANDS : quickMode.value === 'at' ? AT_ITEMS : []));
+const quickIndex = ref(0);
+const quick = computed(() => parseQuickDraft(draft.value, props.agentId));
+const quickMode = computed(() => quick.value.mode);
+const quickItems = computed(() => quick.value.items);
+watch(quickItems, () => { quickIndex.value = 0; });
 
+function moveQuick(step: number): void {
+  const len = quickItems.value.length;
+  if (!len) return;
+  quickIndex.value = (quickIndex.value + step + len) % len;
+}
+/** 菜单开着时 ↑↓ 选、Enter 确认；Ctrl/Cmd+Enter 始终是发送 */
+function onKeydown(ev: KeyboardEvent): void {
+  if (ev.isComposing) return;
+  if (quickMode.value && quickItems.value.length) {
+    if (quickAction(ev)) { ev.preventDefault(); return; }
+  }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') { ev.preventDefault(); send(); return; }
+  // 普通回车 = 发送（对话输入的主流习惯）；Shift+Enter = 换行
+  if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); send(); }
+}
+/** 快捷菜单按键处理，命中返回 true（调用方已 preventDefault） */
+function quickAction(ev: KeyboardEvent): boolean {
+  const act: Record<string, () => void> = { ArrowUp: () => moveQuick(-1), ArrowDown: () => moveQuick(1), Enter: pickQuick, Escape: () => { quickIndex.value = 0; } };
+  const fn = act[ev.key];
+  if (fn) { fn(); return true; }
+  return false;
+}
+function pickQuick(): void {
+  const item = quickItems.value[Math.min(quickIndex.value, quickItems.value.length - 1)];
+  if (item) applyQuick(item);
+}
 function applyQuick(item: QuickInsertItem): void {
-  draft.value = draft.value.slice(0, -1) + item.insert;
+  if (item.trigger === '/skill-create' || item.trigger === '/skill-workflow') {
+    draft.value = draft.value.replace(/(?:^|\s)\/\S*$/, '');
+    emit('open-builder', item.trigger === '/skill-create' ? 'skill' : 'workflow');
+    return;
+  }
+  const cleaned = draft.value.endsWith('@') ? draft.value.slice(0, -1) : draft.value.replace(/(?:^|\s)\/\S*$/, ' ');
+  draft.value = cleaned + item.insert;
   inputEl.value?.focus();
 }
 function toggleMenu(): void { menuOpen.value = !menuOpen.value; if (!menuOpen.value) { capOpen.value = false; optionsOpen.value = false; } }
-function openOptions(): void { menuOpen.value = true; optionsOpen.value = true; }
-function toggleTeam(): void { chatOptions.team = !chatOptions.team; }
-function toggleSandbox(): void { emit('update:sandbox', canWrite.value ? 'read-only' : 'workspace-write'); }
-function cycleEffort(): void {
-  effort.value = effort.value === 'medium' ? 'high' : effort.value === 'high' ? 'low' : 'medium';
-  emit('update:reasoningEffort', effort.value);
+/** 检索范围这个胶囊要点得开也点得收：再点一次就是收起整块设置面板 */
+function openOptions(): void {
+  if (menuOpen.value && optionsOpen.value) {
+    menuOpen.value = false;
+    optionsOpen.value = false;
+    return;
+  }
+  menuOpen.value = true;
+  optionsOpen.value = true;
 }
+function toggleTeam(): void { chatOptions.team = !chatOptions.team; }
 function send(): void {
   const value = draft.value.trim();
   if (!value || props.busy) return;
-  emit('submit', { prompt: value, sandbox: props.sandbox, reasoningEffort: effort.value });
-  draft.value = '';
+  // 不在这里清空草稿：提交可能失败（后端没起、模型不可用），清了就等于把用户写的东西弄丢。
+  // 父组件在确认提交成功后调用 clear() 收走草稿。
+  // 不再在输入区暴露推理强度：沿用上层传入的默认值，接口字段保留兼容
+  emit('submit', { prompt: value, sandbox: props.sandbox, reasoningEffort: props.reasoningEffort });
   focused.value = false;
   menuOpen.value = false;
-  window.setTimeout(() => { void refreshBackgroundTasks(); }, 600);
 }
 function fill(text: string): void { draft.value = text; inputEl.value?.focus(); }
-defineExpose({ fill });
+/** 提交成功后由父组件调用：这时才把输入框收干净 */
+function clear(): void { draft.value = ''; }
+defineExpose({ fill, clear });
 </script>
 
 <style scoped src="./agent-composer.css"></style>

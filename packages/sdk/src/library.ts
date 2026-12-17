@@ -61,6 +61,11 @@ export function fetchKbDocs(baseId?: string): Promise<{ items: KbDocSummary[] }>
   return api.get('/kb/documents' + (baseId ? '?baseId=' + encodeURIComponent(baseId) : ''));
 }
 
+/** 单篇原文（全文，按可见性过滤）：学生端打开老师公开资料时用它 */
+export function fetchKbDoc(docId: string): Promise<{ doc: { id: string; baseId: string; title: string; mime: string; size: number; text: string } }> {
+  return api.get('/kb/documents/' + encodeURIComponent(docId));
+}
+
 export function createKbBase(input: {
   name: string;
   course?: string;
@@ -78,6 +83,10 @@ export function setKbBaseVisibility(
 
 export function removeKbDoc(docId: string): Promise<{ removed: boolean; stats: KbStats }> {
   return api.post('/kb/documents/' + docId + '/remove');
+}
+
+export function removeKbBase(baseId: string): Promise<{ removed: boolean; baseId: string; stats: KbStats }> {
+  return api.post('/kb/bases/' + baseId + '/remove');
 }
 
 export function uploadKbDoc(input: {

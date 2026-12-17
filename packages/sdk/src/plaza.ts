@@ -22,6 +22,13 @@ export interface PlazaWorkInfo {
   forkedAt?: number;
 }
 
+/** 帖子配图：url 为内联 data URL（本地工具应用，不依赖任何对象存储） */
+export interface PlazaImage {
+  id: string;
+  name: string;
+  url: string;
+}
+
 export interface PlazaPost {
   id: string;
   title: string;
@@ -37,6 +44,8 @@ export interface PlazaPost {
   commentCount: number;
   /** 交互式作品：可沙箱预览、可一键 Fork */
   work?: PlazaWorkInfo;
+  /** 帖子配图（可选，最多 6 张） */
+  images?: PlazaImage[];
 }
 
 export interface PlazaComment {
@@ -111,6 +120,8 @@ export function createPlazaPost(input: {
   visibility: 'public' | 'course';
   /** 交互式作品正文：给了就作为可沙箱预览、可 Fork 的作品发布 */
   workHtml?: string;
+  /** 配图：data URL 数组（最多 6 张） */
+  images?: string[];
 }): Promise<{ post: PlazaPost }> {
   return api.post('/plaza/posts', input);
 }

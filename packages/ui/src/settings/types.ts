@@ -43,7 +43,7 @@ export interface SettingsContext {
 }
 
 export type SettingsSectionKey =
-  | 'general' | 'appearance' | 'model' | 'notify' | 'privacy' | 'account' | 'history' | 'about';
+  | 'general' | 'appearance' | 'providers' | 'notify' | 'privacy' | 'account' | 'history' | 'about';
 
 export interface SettingsSectionMeta {
   key: SettingsSectionKey;
@@ -56,7 +56,7 @@ export interface SettingsSectionMeta {
 export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
   { key: 'general', label: '通用', hint: '启动页 · 写权限 · 会话列表', icon: 'grid' },
   { key: 'appearance', label: '外观与主题', hint: '浅色 / 深色 / 跟随系统', icon: 'monitor' },
-  { key: 'model', label: '模型与算力', hint: '接入方式 · 密钥 · 连通性', icon: 'nib' },
+  { key: 'providers', label: '模型与算力', hint: '供应商 · 拉取模型 · 生图 · 能力位', icon: 'nib' },
   { key: 'notify', label: '通知', hint: '任务完成 · 审批 · 广场', icon: 'bell' },
   { key: 'privacy', label: '隐私与数据', hint: '可见性 · 诊断信息', icon: 'shield' },
   { key: 'account', label: '账号与安全', hint: '身份 · 在线会话', icon: 'folder' },

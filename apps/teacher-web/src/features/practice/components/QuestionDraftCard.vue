@@ -106,7 +106,7 @@ function toggleAnswer(id: string): void {
 .answ { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-size-xs); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .field { padding: var(--space-2); font-size: var(--font-size-sm); border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); min-width: 0; }
+  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); min-width: 0; }
 .field--type { flex: none; }
 .field--id { text-align: center; }
 .field--area { resize: vertical; font-family: var(--font-family-mono); }

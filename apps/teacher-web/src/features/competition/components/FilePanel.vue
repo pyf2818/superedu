@@ -78,7 +78,7 @@ function save(): void {
 .remote__item { display: flex; justify-content: space-between; gap: var(--space-2); }
 .remote__meta { color: var(--color-text-tertiary); }
 .upload__input, .upload__text { width: 100%; margin: var(--space-2) 0; padding: var(--space-2);
-  border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); }
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); }
 .upload__text { font-family: var(--font-family-mono); font-size: var(--font-size-xs); }
 .upload__acts { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 </style>

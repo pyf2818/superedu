@@ -111,7 +111,7 @@ void props;
 .rows__item:hover { background: var(--color-surface-2, rgba(0, 0, 0, 0.04)); }
 .rows__main { display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; padding: 8px; text-align: left; background: transparent; border: 0; cursor: pointer; }
 .rows__text { display: grid; gap: 2px; min-width: 0; flex: 1; }
-.rows__name { display: flex; align-items: center; gap: 4px; font-size: var(--font-size-sm); color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows__name { display: flex; align-items: center; gap: 4px; font-size: var(--font-size-sm); color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rows__star { color: #d99b06; }
 .rows__meta { font-size: var(--font-size-xs); color: var(--color-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rows__time { flex: 0 0 auto; font-size: var(--font-size-xs); color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
@@ -125,7 +125,7 @@ void props;
 .rows__item:hover .acts { opacity: 1; }
 .acts--card { opacity: 1; padding: 0 8px 8px; justify-content: flex-end; }
 .act { display: inline-flex; align-items: center; gap: 2px; padding: 4px; font-size: var(--font-size-xs); color: var(--color-text-tertiary); background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
-.act:hover { background: var(--color-surface-2, rgba(0, 0, 0, 0.08)); color: var(--color-text); }
+.act:hover { background: var(--color-surface-2, rgba(0, 0, 0, 0.08)); color: var(--color-text-primary); }
 .act--on { color: #d99b06; }
 .act--danger:hover { color: #c62828; }
 .act--group select { max-width: 74px; font-size: var(--font-size-xs); color: inherit; background: transparent; border: 0; outline: none; cursor: pointer; }
@@ -133,5 +133,5 @@ void props;
 .card { display: grid; padding-top: 8px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md, var(--radius-sm)); }
 .card:hover { border-color: var(--color-accent, #2f6fed); }
 .card__main { display: grid; gap: 4px; padding: 0 8px; text-align: left; background: transparent; border: 0; cursor: pointer; }
-.card__name { font-size: var(--font-size-sm); color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card__name { font-size: var(--font-size-sm); color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

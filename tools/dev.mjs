@@ -58,7 +58,7 @@ function line(name, chunk) {
 }
 
 console.log('[dev] 启动：' + picked.map((t) => t.name).join(' + '));
-console.log('[dev] 教师端 http://localhost:5173 · 学生端 5174 · 管理端 5175 · 接口 8787');
+console.log('[dev] 教师端 http://localhost:5173 · 学生端 5174 · 管理端 5172 · 接口 8787');
 
 for (const target of picked) {
   const child = spawn(node, target.args, { stdio: ['ignore', 'pipe', 'pipe'] });

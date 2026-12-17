@@ -17,7 +17,7 @@ export default defineConfig({
     '@superedu/sdk': pkg('../../packages/sdk/src/index.ts'),
     '@': pkg('./src'),
   } },
-  server: { port: 5174, open: false,
+  server: { port: 5174, strictPort: true, open: false,
     // 局域网试点：SUPEREDU_LAN=1 时开发服务器也监听全网卡，同事/学生机可直接访问（默认只本机）
     host: process.env.SUPEREDU_LAN === '1' ? true : 'localhost',
     // 开发期把 /api 透传给本地服务，前端与后端同源，避免 CORS 与 cookie 问题

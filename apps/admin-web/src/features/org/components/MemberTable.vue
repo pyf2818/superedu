@@ -66,8 +66,8 @@ const ROLE_LABEL: Record<OrgMember['role'], string> = {
 .table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
 .table th { text-align: left; padding: var(--space-2); color: var(--color-text-tertiary); font-weight: 500; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
 .table td { padding: var(--space-2); border-bottom: 1px solid var(--color-border); color: var(--color-text-secondary); }
-.name { display: block; color: var(--color-text); }
+.name { display: block; color: var(--color-text-primary); }
 .mono { font-family: var(--font-mono); font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
-.field { padding: 4px var(--space-2); font-size: var(--font-size-xs); border: 1px solid var(--color-border); border-radius: var(--radius-xs); background: var(--color-surface); color: var(--color-text); }
+.field { padding: 4px var(--space-2); font-size: var(--font-size-xs); border: 1px solid var(--color-border); border-radius: var(--radius-xs); background: var(--color-surface); color: var(--color-text-primary); }
 .empty { padding: var(--space-3); font-size: var(--font-size-sm); color: var(--color-text-tertiary); }
 </style>

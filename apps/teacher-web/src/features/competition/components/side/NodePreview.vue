@@ -28,6 +28,13 @@
           <p v-else class="np__quote np__quote--thin">该节点只抽到标题行，没有句子级原文；落地前请打开来源页核对日期与承办信息。</p>
         </section>
 
+        <section class="np__full">
+          <h3 class="np__label">抓取到的整页原文<span v-if="full" class="np__count"> · {{ full.chars }} 字</span></h3>
+          <p v-if="loading" class="np__tip">正在读取整页原文…</p>
+          <p v-else-if="fullError" class="np__tip">{{ fullError }}</p>
+          <pre v-else-if="full" class="np__text">{{ full.content }}</pre>
+        </section>
+
         <footer class="np__acts">
           <a v-if="node.sourceUrl" class="np__btn" :href="node.sourceUrl" target="_blank" rel="noreferrer">打开来源页 ↗</a>
           <button type="button" class="np__btn np__btn--ghost" @click="copyEvidence">{{ copied ? '已复制证据' : '复制证据原文' }}</button>
@@ -39,7 +46,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { CompNode } from '../../../../app/api-client.ts';
+import { fetchCompSourceContent, type CompNode, type CompSourceContent } from '../../../../app/api-client.ts';
 
 const props = defineProps<{ node: CompNode }>();
 const emit = defineEmits<{ close: [] }>();
@@ -49,6 +56,27 @@ const copied = ref(false);
 const sameAsTitle = computed(() => !props.node.evidence || props.node.evidence.trim() === props.node.title.trim());
 const confText = computed(() => (props.node.confidence === 'high' ? '完整（含年份与日）'
   : props.node.confidence === 'medium' ? '缺年份，按原文保留' : '信息不足，需人工确认'));
+
+const full = ref<CompSourceContent | null>(null);
+const loading = ref(false);
+const fullError = ref('');
+
+/** 拉整页抓取正文：节点里的 evidence 只是句子级证据，这里给完整内容 */
+async function loadFull(): Promise<void> {
+  loading.value = true;
+  fullError.value = '';
+  try {
+    const res = await fetchCompSourceContent(props.node.sourceId);
+    full.value = res;
+    if (!res.content) fullError.value = '这个来源还没有抓取到正文（先采集一次）。';
+  } catch (err) {
+    fullError.value = '读取整页原文失败：' + (err as Error).message;
+  } finally {
+    loading.value = false;
+  }
+}
+
+void loadFull();
 
 async function copyEvidence(): Promise<void> {
   try {
@@ -71,7 +99,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 <style scoped>
 .np { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--space-6); background: color-mix(in srgb, var(--color-mask) 70%, transparent); }
 .np__panel {
-  width: min(560px, 100%); max-height: 84vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3);
+  width: min(920px, 100%); max-height: 90vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3);
   padding: var(--space-5) var(--space-6); border-radius: var(--radius-lg); background: var(--color-bg-elevated); box-shadow: var(--shadow-pop);
 }
 .np__head { display: flex; align-items: center; gap: var(--space-3); }
@@ -92,6 +120,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 .np__label { margin: 0 0 6px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--color-text-tertiary); }
 .np__quote { margin: 0; padding-left: var(--space-3); border-left: 2px solid var(--color-border-strong); font-size: var(--font-size-xs); line-height: 1.85; color: var(--color-text-secondary); }
 .np__quote--thin { border-left-color: var(--color-border); color: var(--color-text-tertiary); }
+.np__full { border-top: 1px solid var(--color-border); padding-top: var(--space-3); }
+.np__count { font-weight: 400; color: var(--color-text-tertiary); }
+.np__tip { margin: 4px 0 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
+.np__text { margin: 4px 0 0; padding: 10px 12px; max-height: none; overflow: visible; font-size: 12px; line-height: 1.75; white-space: pre-wrap; word-break: break-word; color: var(--color-text-secondary); background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
 .np__acts { display: flex; gap: 8px; padding-top: var(--space-2); }
 .np__btn { padding: 5px 12px; border-radius: var(--radius-full); border: 1px solid var(--color-primary); background: var(--color-primary); color: var(--color-on-primary); font-size: 11px; text-decoration: none; cursor: pointer; }
 .np__btn--ghost { background: transparent; color: var(--color-text-secondary); border-color: var(--color-border); }

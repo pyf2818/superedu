@@ -107,7 +107,7 @@ watch(base, pickDefaultPair);
 <style scoped>
 .row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--space-2); }
 .field { padding: var(--space-2); font-size: var(--font-size-sm); border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); min-width: 0; max-width: 100%; }
+  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); min-width: 0; max-width: 100%; }
 .rows { margin: var(--space-2) 0 0; padding: 0; list-style: none; max-height: 420px; overflow: auto;
   border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-family: var(--font-mono, monospace); font-size: var(--font-size-xs); }
 .line { display: grid; grid-template-columns: 40px 40px 16px 1fr; gap: var(--space-1); padding: 1px var(--space-2); }

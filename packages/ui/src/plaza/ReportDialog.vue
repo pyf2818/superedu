@@ -52,7 +52,7 @@ function submit(): void {
   border-radius: var(--radius-pill, 999px); background: transparent; color: var(--color-text-secondary); cursor: pointer; }
 .reason--on { border-color: var(--color-primary); color: var(--color-primary); }
 .field { width: 100%; padding: var(--space-2); font-size: var(--font-size-sm); border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); resize: vertical; }
+  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); resize: vertical; }
 .hint { margin: var(--space-2) 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .acts { display: flex; gap: var(--space-2); }
 </style>

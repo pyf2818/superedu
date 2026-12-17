@@ -6,7 +6,7 @@
  */
 import type { ToolSpec } from './types.ts';
 
-export type AgentPlatform = 'teaching' | 'office' | 'competition' | 'study';
+export type AgentPlatform = 'teaching' | 'office' | 'competition' | 'study' | 'general';
 
 export interface AgentProfile {
   key: AgentPlatform;
@@ -17,7 +17,7 @@ export interface AgentProfile {
   note: string;
 }
 
-export const AGENT_PLATFORMS: AgentPlatform[] = ['teaching', 'office', 'competition', 'study'];
+export const AGENT_PLATFORMS: AgentPlatform[] = ['teaching', 'office', 'competition', 'study', 'general'];
 
 export const MANDATORY_NOTE = '后台能力是必备的：读写、检索、脚本、定时、子任务每个 Agent 都有，差别只在默认推荐顺序';
 
@@ -28,9 +28,11 @@ export const AGENT_PROFILES: Record<AgentPlatform, AgentProfile> = {
     task: '备课、课件、练习与讲评',
     focus: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Write', 'Edit', 'TodoWrite', 'CronCreate', 'TaskCreate', 'Agent'],
     core: [
+      'fs.list', 'fs.read', 'fs.write', 'fs.edit', 'fs.locate',
+      'memory.search', 'memory.save', 'memory.forget',
+      'skill.list', 'skill.save', 'Skill', 'workflow.list', 'workflow.get', 'workflow.save',
       'kb.search', 'fs.list', 'fs.read', 'fs.write', 'fs.edit', 'fs.locate',
       'doc.write', 'page.build', 'visual.build', 'office.read', 'office.export',
-      'memory.search', 'memory.save', 'AskUserQuestion', 'ToolSearch',
     ],
     note: '教学 Agent：读教材与资料、写教案与交互课件、生成 3D/动画演示；高级工具可通过 ToolSearch 按需加载',
   },
@@ -41,6 +43,8 @@ export const AGENT_PROFILES: Record<AgentPlatform, AgentProfile> = {
     focus: ['Read', 'Write', 'Edit', 'Grep', 'Bash', 'Glob', 'TodoWrite', 'CronCreate', 'TaskCreate', 'Agent'],
     core: [
       'fs.list', 'fs.read', 'fs.write', 'fs.edit', 'fs.locate',
+      'memory.search', 'memory.save', 'memory.forget',
+      'skill.list', 'skill.save', 'Skill', 'workflow.list', 'workflow.get', 'workflow.save',
       'sheet.read', 'sheet.transform', 'sheet.verify', 'doc.write', 'office.read', 'office.export',
       'browser.policy', 'browser.fill', 'browser.submit',
       'computer.whitelist', 'computer.observe', 'computer.plan', 'computer.execute',
@@ -54,11 +58,27 @@ export const AGENT_PROFILES: Record<AgentPlatform, AgentProfile> = {
     task: '多源赛程追踪、规程解析与备赛方案',
     focus: ['WebSearch', 'WebFetch', 'Read', 'Grep', 'Bash', 'Write', 'Edit', 'TaskCreate', 'TaskOutput', 'Agent'],
     core: [
+      'fs.list', 'fs.read', 'fs.write', 'fs.edit', 'fs.locate',
+      'memory.search', 'memory.save', 'memory.forget',
+      'skill.list', 'skill.save', 'Skill', 'workflow.list', 'workflow.get', 'workflow.save',
       'comp.sources', 'comp.collect', 'comp.timeline', 'web.fetch', 'kb.search',
-      'fs.list', 'fs.read', 'fs.write', 'doc.write', 'office.read', 'office.export',
       'CronCreate', 'CronList', 'ToolSearch',
     ],
     note: '竞赛 Agent：官方源采集、双维赛程时间线、附件规程解析与定时订阅提醒',
+  },
+  general: {
+    key: 'general',
+    label: '通用',
+    task: '读文件、改文件、查资料、写说明等通用任务',
+    focus: ['Read', 'Write', 'Edit', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Bash', 'TodoWrite', 'TaskCreate'],
+    core: [
+      'fs.list', 'fs.read', 'fs.write', 'fs.edit', 'fs.locate',
+      'memory.search', 'memory.save', 'memory.forget',
+      'skill.list', 'skill.save', 'Skill', 'workflow.list', 'workflow.get', 'workflow.save',
+      'kb.search', 'fs.list', 'fs.read', 'fs.write', 'fs.edit', 'fs.locate', 'web.fetch',
+      'doc.write', 'office.read', 'memory.search', 'memory.save', 'AskUserQuestion', 'ToolSearch',
+    ],
+    note: '通用 Agent：不限定领域，按需组合检索、读写与文档工具；复杂任务照样可调高级工具',
   },
   study: {
     key: 'study',
@@ -66,9 +86,11 @@ export const AGENT_PROFILES: Record<AgentPlatform, AgentProfile> = {
     task: '引导式答疑、资料分析与可视化讲解',
     focus: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Write', 'TodoWrite'],
     core: [
+      'fs.list', 'fs.read', 'fs.write', 'fs.edit', 'fs.locate',
+      'memory.search', 'memory.save', 'memory.forget',
+      'skill.list', 'skill.save', 'Skill', 'workflow.list', 'workflow.get', 'workflow.save',
       'kb.search', 'fs.list', 'fs.read', 'fs.locate',
       'doc.write', 'explain.build', 'visual.build', 'office.read',
-      'memory.search', 'AskUserQuestion', 'ToolSearch',
     ],
     note: '学习 Agent：仅检索公开课程库与个人上传资料，采用启发式引导与可视化动画讲解',
   },

@@ -6,7 +6,7 @@
  * 那是权宜之计（浪费 token、上下文因果链断裂），真解法是服务端持有前文，
  * 按轮次作为原生消息链喂给模型。
  *
- * 游客会话只留在内存：游客试用数据不入库，重启即清空。
+ * 游客会话只留在内存：会话随进程结束，但游客工作区里的产物与资料是持久保存的。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -63,7 +63,8 @@ export class SessionStore {
   }
 
   private persist(): void {
-    const sessions = [...this.records.values()].filter((item) => !item.guest);
+    // 游客会话同样落盘：游客数据现在进正式库，对话历史也跟着留下来
+    const sessions = [...this.records.values()];
     try {
       mkdirSync(dirname(this.file), { recursive: true });
       writeFileSync(this.file, JSON.stringify({ sessions }, null, 2), 'utf8');
@@ -88,7 +89,7 @@ export class SessionStore {
       updatedAt: now,
     };
     this.records.set(record.id, record);
-    if (!record.guest) this.persist();
+    this.persist();
     return record;
   }
 
@@ -105,7 +106,7 @@ export class SessionStore {
     record.turns.push({ ...turn, content, at: Date.now() });
     if (record.turns.length > MAX_TURNS) record.turns = record.turns.slice(-MAX_TURNS);
     record.updatedAt = Date.now();
-    if (!record.guest) this.persist();
+    this.persist();
     return true;
   }
 
@@ -122,7 +123,7 @@ export class SessionStore {
     if (!record) return;
     record.taskId = taskId;
     record.updatedAt = Date.now();
-    if (!record.guest) this.persist();
+    this.persist();
   }
 
   /** 丢弃某个用户的全部会话：游客登出时调用，避免对话内容在内存里滞留 */

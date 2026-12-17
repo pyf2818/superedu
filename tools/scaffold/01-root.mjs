@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 脚手架生成器 01 · 根配置 + 工程规范工具 + 文档
  * 说明：M0 脚手架通过 tools/scaffold/*.mjs 生成，保证结构可复现、可评审。
  *      每个生成器自身遵守 300 行文件上限（见 docs/架构与文件组织规范.md）。
@@ -226,7 +226,7 @@ w('README.md', [
   'npm run dev:api       # 后端服务 http://127.0.0.1:8787（Agent 运行时与知识库）',
   'npm run dev:teacher   # 教师端  http://localhost:5173（已代理 /api 到后端）',
   'npm run dev:student   # 学生端  http://localhost:5174',
-  'npm run dev:admin     # 管理端  http://localhost:5175',
+  'npm run dev:admin     # 管理端  http://localhost:5172',
   '```',
   '',
   '教师端「教学 Agent」工作台需要后端在线：先 `npm run dev:api`，再 `npm run dev:teacher`。',

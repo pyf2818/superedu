@@ -56,13 +56,13 @@ function save(): void {
   border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
 .files__item--on { border-color: var(--color-primary); background: var(--color-primary-soft); }
 .files__btn { flex: 1; display: grid; gap: 2px; text-align: left; background: none; border: none; cursor: pointer;
-  color: var(--color-text); }
+  color: var(--color-text-primary); }
 .files__name { font-size: var(--font-size-sm); }
 .files__meta { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .paste { margin-top: var(--space-2); font-size: var(--font-size-sm); }
 .paste__name, .paste__text { width: 100%; margin-top: var(--space-2); padding: var(--space-2);
   border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface);
-  color: var(--color-text); font-family: var(--font-family-mono); font-size: var(--font-size-xs); }
+  color: var(--color-text-primary); font-family: var(--font-family-mono); font-size: var(--font-size-xs); }
 .paste__acts { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
 .paste__msg { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 </style>

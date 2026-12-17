@@ -41,6 +41,11 @@ export interface TaskInput {
   background?: boolean;
   /** 模型推理强度（low / medium / high） */
   reasoningEffort?: ReasoningEffort;
+  /**
+   * 执行模式：auto 只问 L3 危险操作；semi 计划先确认 + L3 问；manual 每个非只读动作都问。
+   * 不填默认 semi。L4 永久禁止、L3 人工确认是红线，任何模式都不能绕过。
+   */
+  execMode?: 'auto' | 'semi' | 'manual';
 }
 
 export interface ApprovalRequest {
@@ -75,7 +80,14 @@ export interface ToolContext {
   unlockedTools?: Set<string>;
   /** 同 (type,title) 产物的验真失败次数：达到上限后不再诱导模型无限自修 */
   revisionCounts: Map<string, number>;
+  /** 内层工具调用执行器：REPL 等容器工具调别的工具时走这里（风险分级 + 审批），由内核执行路径注入 */
+  innerToolRunner?: InnerToolRunner;
+  /** 执行模式：决定哪些级别要人工确认（auto=仅 L3；semi=L3+计划；manual=非只读都问） */
+  execMode: 'auto' | 'semi' | 'manual';
 }
+
+/** 内层工具调用的执行器形状：容器工具（REPL）经它调工具，绕不开 ApprovalGate */
+export type InnerToolRunner = (name: string, args: Record<string, unknown>) => Promise<ToolResult>;
 
 export interface ToolResult {
   ok: boolean;

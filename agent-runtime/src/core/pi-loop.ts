@@ -75,7 +75,8 @@ async function runLoop(
   let lastTurn: PiNextTurnSnapshot | undefined;
   let pending: PiMessage[] = await collect(config.getSteeringMessages);
   let turns = 0;
-  const limit = config.maxTurns ?? DEFAULT_MAX_TURNS;
+  const asked = config.maxTurns ?? DEFAULT_MAX_TURNS;
+  const limit = Number.isFinite(asked) ? Math.min(200, Math.max(1, Math.trunc(asked))) : DEFAULT_MAX_TURNS;
 
   for (;;) {
     let hasMoreToolCalls = true;

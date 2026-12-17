@@ -10,7 +10,7 @@
  *  3. 敏感字段（口令/验证码/令牌）一律不给代填，哪怕语义命中。
  */
 import type { Snapshot, SnapshotEntry } from '../browser/snapshot.ts';
-import { isSensitive } from '../browser/snapshot.ts';
+import { isSensitive, isSensitiveEntry } from '../browser/risk.ts';
 
 export type LocateIntent = 'click' | 'type' | 'read';
 
@@ -127,12 +127,6 @@ function roleAllowed(intent: LocateIntent, entry: SnapshotEntry): boolean {
   return intent === 'type' ? TYPE_ROLES.includes(role) : CLICK_ROLES.includes(role);
 }
 
-/** 敏感字段判定：快照里已标注 sensitive 或者名字命中敏感词，都不给代填 */
-function looksSensitive(entry: Pick<SnapshotEntry, 'name' | 'role' | 'note'>): boolean {
-  if (entry.note?.includes('敏感')) return true;
-  return isSensitive({ name: entry.name, tag: entry.role, type: entry.role });
-}
-
 export function locateBySnapshot(snapshot: Snapshot, target: LocateTarget): LocateResult {
   const label = normalizeLabel(target.label ?? '');
   if (!label) return { ok: false, error: 'empty_target', candidates: [], message: '没有给出要找的目标文案' };
@@ -169,7 +163,7 @@ export function locateBySnapshot(snapshot: Snapshot, target: LocateTarget): Loca
     };
   }
   if (!first) return { ok: false, error: 'no_match', candidates: [], message: '没有匹配的控件' };
-  if (target.intent === 'type' && looksSensitive(first)) {
+  if (target.intent === 'type' && isSensitiveEntry(first)) {
     return {
       ok: false,
       error: 'sensitive',

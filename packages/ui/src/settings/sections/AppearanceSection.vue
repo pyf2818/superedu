@@ -14,6 +14,12 @@
       <SettingsRow title="当前生效" :desc="'偏好 ' + ctx.themeMode + '，实际渲染 ' + (ctx.resolved === 'dark' ? '深色' : '浅色') + '。'">
         <span class="set-row__v">{{ ctx.resolved }}</span>
       </SettingsRow>
+      <SettingsRow title="高对比度" desc="弱视或强光环境下用：文字、边框、焦点环加深，背景粒子自动关闭。">
+        <div class="set-seg">
+          <button type="button" :class="{ 'is-on': contrast === 'normal' }" @click="chooseContrast('normal')">常规</button>
+          <button type="button" :class="{ 'is-on': contrast === 'high' }" @click="chooseContrast('high')">高对比</button>
+        </div>
+      </SettingsRow>
     </div>
 
     <p class="set-h3">预览</p>
@@ -36,12 +42,19 @@
 import SettingsRow from '../SettingsRow.vue';
 import WallpaperPicker from './WallpaperPicker.vue';
 import type { SettingsContext } from '../types.ts';
-import type { ThemeMode } from '../../theme/useTheme.ts';
+import type { ThemeMode, ContrastMode } from '../../theme/useTheme.ts';
+import { setContrast, useTheme } from '../../theme/useTheme.ts';
 import type { SettingsPatch } from '@superedu/sdk';
 
 const props = defineProps<{ ctx: SettingsContext }>();
 const emit = defineEmits<{ theme: [mode: ThemeMode]; save: [patch: SettingsPatch] }>();
 void props;
+
+/** 对比度是本机显示偏好（不同屏幕、不同人需要不同），所以只存本机，不动账户偏好 */
+const { contrast } = useTheme();
+function chooseContrast(next: ContrastMode): void {
+  setContrast(next);
+}
 
 const MODES: Array<{ value: ThemeMode; label: string }> = [
   { value: 'light', label: '浅色' },

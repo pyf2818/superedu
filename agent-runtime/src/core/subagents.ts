@@ -108,9 +108,8 @@ export function teamView(team: TeamAssignment[]): Array<{ agentId: string; agent
   return out;
 }
 
-/** 是否开团队：用户显式开关优先；没表态时，四步以上的复杂任务自动分派 */
+/** 是否开团队：只有用户显式打开协作才派；没表态一律不派（对标 claude/codex：子智能体不自动上岗） */
 export function teamWanted(explicit: boolean | undefined, stepCount: number): boolean {
-  if (explicit === true) return stepCount > 0;
-  if (explicit === false) return false;
-  return stepCount >= 4;
+  // 开关表示「允许协作」，且任务确实值得拆：单步任务仍交给主循环自己跑
+  return explicit === true && stepCount >= 2;
 }

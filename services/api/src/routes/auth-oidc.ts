@@ -83,7 +83,7 @@ export function registerOidcRoutes(router: Router, auth: AuthService, audit: Aud
         outcome: 'denied',
         detail: { reason: outcome.reason },
       });
-      sendJson(res, 403, { error: 'disabled', message: '账号已停用，请联系管理员' });
+      sendJson(res, 401, { error: 'oidc_failed', message: '统一身份认证未通过' });
       return;
     }
     res.setHeader('Set-Cookie', sessionCookie(outcome.token, outcome.expiresAt, secureOf(req)));

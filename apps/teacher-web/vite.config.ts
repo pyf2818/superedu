@@ -21,6 +21,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    strictPort: true,
     open: false,
     // 局域网试点：SUPEREDU_LAN=1 时开发服务器也监听全网卡，同事/学生机可直接访问（默认只本机）
     host: process.env.SUPEREDU_LAN === '1' ? true : 'localhost',

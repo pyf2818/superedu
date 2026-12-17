@@ -60,7 +60,7 @@ const subtitle = computed(() => props.subtitle ?? '');
   padding: var(--space-4); background: var(--color-surface); border-radius: var(--radius-md, 12px);
   border: 1px solid var(--color-border); box-shadow: 0 18px 48px rgba(15, 23, 42, 0.28); }
 .wp__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
-.wp__title { margin: 0; font-size: var(--font-size-md); font-weight: 600; color: var(--color-text); }
+.wp__title { margin: 0; font-size: var(--font-size-base); font-weight: 600; color: var(--color-text-primary); }
 .wp__sub { margin: 2px 0 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .wp__acts { display: flex; gap: var(--space-2); flex-shrink: 0; }
 .wp__warn { margin: 0; font-size: var(--font-size-xs); color: var(--color-text-secondary); }

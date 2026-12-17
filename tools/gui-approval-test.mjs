@@ -57,6 +57,11 @@ const siteServer = createServer((req, res) => {
     res.end('ok');
     return;
   }
+  if (url.pathname === '/done') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<html><body><p>提交成功，回执编号 R-001</p></body></html>');
+    return;
+  }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end([
     '<html><body>',
@@ -66,7 +71,8 @@ const siteServer = createServer((req, res) => {
     '<script>document.getElementById("save").addEventListener("click", () => {',
     '  fetch("/hit?name=" + encodeURIComponent(document.getElementById("name").value)',
     '    + "&cls=" + encodeURIComponent(document.getElementById("cls").value));',
-    '  document.getElementById("save").remove();',
+    "  document.body.insertAdjacentHTML('beforeend', '<p id=\"done\">提交成功，回执编号 R-001</p>');",
+    '  location.href = "/done";',
     '});</script>',
     '</body></html>',
   ].join(''));

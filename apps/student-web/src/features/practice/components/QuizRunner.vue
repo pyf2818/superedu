@@ -89,7 +89,7 @@ function submit(): void {
 .opts { display: grid; gap: var(--space-2); }
 .opt { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3);
   text-align: left; border: 1px solid var(--color-border); border-radius: var(--radius-sm);
-  background: var(--color-surface); color: var(--color-text); font-size: var(--font-size-sm); cursor: pointer; }
+  background: var(--color-surface); color: var(--color-text-primary); font-size: var(--font-size-sm); cursor: pointer; }
 .opt:hover { background: var(--color-surface-hover); }
 .opt--on { border-color: var(--color-primary); background: var(--color-primary-soft); }
 .opt__id { flex: none; font-weight: var(--font-weight-semibold); color: var(--color-text-secondary); }

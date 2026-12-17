@@ -84,7 +84,8 @@ export function registerPlazaReportRoutes(router: Router, workspaceRoot: string,
     if (!viewerRef) return;
     const all = query.get('all') === '1';
     if (all && !MANAGER_ROLES.has(identity?.role ?? '')) {
-      sendJson(res, 403, { error: 'forbidden', message: '查看全部举报只对 org_admin / auditor 开放' });
+      // 查全部举报是审核动作：普通角色只能看自己提交的
+      sendJson(res, 403, { error: 'forbidden', message: '查看全部举报只对管理/审计角色开放' });
       return;
     }
     const state = load(workspaceRoot);

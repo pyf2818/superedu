@@ -1,0 +1,12 @@
+/* 粒子背景层：铺满工作台最底层，不参与布局也不吃点击 */
+.particle-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: var(--particles-opacity, 1);
+  transition: opacity var(--duration-base, 240ms) ease;
+}

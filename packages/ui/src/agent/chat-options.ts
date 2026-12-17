@@ -1,15 +1,18 @@
+export type ExecMode = 'auto' | 'semi' | 'manual';
+
 /**
  * 对话级选项：专家团（多智能体）、工作空间绑定。
- * 后台执行不是选项：任务一律在服务端跑到终态（提交即转入后台），界面只管显示「几个在后台」。
+ * 后台执行不是选项：任务一律在服务端跑到终态（提交即转入后台），界面订阅事件流看过程。
  * 为什么放在共享状态而不逐层传 props：六个 Agent 入口用的是同一套输入区，口径必须一致。
  */
 import { reactive } from 'vue';
 import { bindWorkspace, fetchWorkspaceBinding, unbindWorkspace } from '@superedu/sdk';
-import { api } from '@superedu/sdk';
 
 export interface ChatOptionsState {
   /** 多智能体协作：开＝按计划分派给子智能体，关＝单智能体顺序执行 */
   team: boolean;
+  /** 执行模式：auto 只问 L3 危险操作；semi 计划先确认+L3 问；manual 每个非只读都问 */
+  execMode: ExecMode;
   /** 当前生效的工作目录（服务端判定，绑定失效会回落默认） */
   workspace: string;
   workspaceBound: boolean;
@@ -19,13 +22,26 @@ export interface ChatOptionsState {
 }
 
 export const chatOptions = reactive<ChatOptionsState>({
-  team: true,
+  // 默认单智能体：专家团要用户自己开（对标 claude/codex，子智能体不自动上岗）
+  team: false,
+  // 默认全自动：只在 L3 危险操作时问；计划确认属于半自动模式的可选项
+  execMode: 'auto',
   workspace: '',
   workspaceBound: false,
   defaultPath: '',
   workspaceNote: '',
   workspaceLoading: false,
 });
+
+/** 执行模式持久化到本机：选了 auto 不应被刷新或新建对话重置回 semi 再让人逐步点确认。
+ * 界面只保留两档（全部权限 auto / 自动 semi）：旧版本存下的 manual 归一为 semi，否则两档都不高亮还逐步确认。 */
+const EXEC_MODE_KEY = 'superedu:exec-mode';
+try {
+  const stored = localStorage.getItem(EXEC_MODE_KEY);
+  if (stored === 'auto') chatOptions.execMode = 'auto';
+  else if (stored === 'semi' || stored === 'manual') chatOptions.execMode = 'semi';
+  if (stored === 'manual') localStorage.setItem(EXEC_MODE_KEY, 'semi');
+} catch { /* localStorage 不可用时保持默认 semi */ }
 
 /** 拉一次服务端真相：绑定是否有效、当前目录是哪个，都由服务端说了算 */
 export async function refreshWorkspace(): Promise<void> {
@@ -73,21 +89,11 @@ export async function resetWorkspace(): Promise<void> {
   }
 }
 
-/** 提交时带上：后台执行常开（服务端跑到底，界面订阅事件流看过程），团队开关按用户选择 */
-export function submitOptions(): { multiAgent: boolean } {
-  return { multiAgent: chatOptions.team };
-}
-
-/** 后台进行中的任务数：服务端数，界面只显示，不自己维护一份「谁在跑」 */
-export const backgroundTasks = reactive({ running: 0 });
-
-export async function refreshBackgroundTasks(): Promise<void> {
-  try {
-    const res = await api.get<{ background?: number }>('/tasks');
-    backgroundTasks.running = res.background ?? 0;
-  } catch {
-    backgroundTasks.running = 0;
-  }
+/** 提交时带上：后台执行常开（服务端跑到底，界面订阅事件流看过程），团队开关与执行模式按用户选择。
+ * 半自动=计划先确认：semi 才传 planApprovalRequired，auto/manual 不传（manual 走逐动作审批，不再多一层计划卡点）。 */
+export function submitOptions(): { multiAgent: boolean; execMode: ExecMode; planApprovalRequired: boolean } {
+  const mode: ExecMode = chatOptions.execMode === 'auto' ? 'auto' : 'semi';
+  return { multiAgent: chatOptions.team, execMode: mode, planApprovalRequired: mode === 'semi' };
 }
 
 /** 工作目录末段名：输入区只显示这一截，完整路径放 title 与面板里 */

@@ -35,7 +35,7 @@ function align(index: number): boolean {
 .dt__table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
 .dt__table th, .dt__table td { padding: 6px var(--space-3); text-align: left; white-space: nowrap;
   border-bottom: 1px solid var(--color-border); }
-.dt__table th { position: sticky; top: 0; background: var(--color-surface-raised); font-weight: var(--font-weight-semibold);
+.dt__table th { position: sticky; top: 0; background: var(--color-bg-elevated, var(--color-surface)); font-weight: var(--font-weight-semibold);
   color: var(--color-text-secondary); }
 .dt__table tr:last-child td { border-bottom: none; }
 .dt__num { text-align: right; font-variant-numeric: tabular-nums; }

@@ -11,6 +11,7 @@ import {
   buildStatus, imageSecretKey, loadPrefs, pickImageProvider, pickImageSize, readSecrets, viewerOf, writeSecrets,
 } from './settings-prefs.ts';
 import { appendVersion } from './settings-history.ts';
+import { checkProbeUrl } from './settings-url-guard.ts';
 
 export interface ImageProbeInput {
   provider: ImageModelPref['provider'];
@@ -31,15 +32,19 @@ export async function probeImageModel(input: ImageProbeInput): Promise<ModelTest
     : input.provider === 'sd-webui'
       ? '/sdapi/v1/options'
       : '/models';
+  const blocked = await checkProbeUrl(base + path);
+  if (blocked) return { status: 'failed', detail: blocked };
   const started = Date.now();
   try {
     const res = await fetch(base + path, {
       method: 'GET',
+      redirect: 'manual',
       headers: input.key ? { authorization: 'Bearer ' + input.key } : {},
       signal: AbortSignal.timeout(8000),
     });
     const latencyMs = Date.now() - started;
-    if (!res.ok) return { status: 'failed', detail: 'HTTP ' + res.status + '：' + (await res.text()).slice(0, 200), latencyMs };
+    if (res.status >= 300 && res.status < 400) return { status: 'failed', detail: '探针不允许重定向（HTTP ' + res.status + '）', latencyMs };
+    if (!res.ok) return { status: 'failed', detail: 'HTTP ' + res.status, latencyMs };
     return { status: 'ok', detail: '连通性正常：' + path + ' 可访问（未产生出图费用）', latencyMs };
   } catch (err) {
     return { status: 'failed', detail: err instanceof Error ? err.message : String(err), latencyMs: Date.now() - started };

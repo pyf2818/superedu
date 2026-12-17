@@ -2,41 +2,66 @@
   <div v-if="!authReady" class="boot">正在校验会话…</div>
   <LoginView v-else-if="!session" />
   <!-- 设置是独立窗口页：不套工作台外壳，只由设置窗口自己的标题栏承担导航 -->
-  <RouterView v-else-if="standalone" />
-  <AppShell v-else :brand="brand" :nav-groups="navGroups" :user="currentUser">
+  <!-- 设置是独立整页：不套工作台外壳，占满整个窗口 -->
+  <RouterView v-else-if="isSettingsPage" />
+  <AppShell v-else :brand="brand" :nav-groups="navGroups" :user="currentUser" partners-when-collapsed settings-to="/settings"
+    @logout="onLogout" @switch-account="onSwitchAccount" @open-settings="openSettingsSection">
     <template #topbar-actions>
       <AppTag v-if="trialBadge" tone="warning">{{ trialBadge }}</AppTag>
+      <AppButton class="topbar-new" variant="soft" size="sm" icon="nib" @click="requestNewChat">新对话</AppButton>
       <AppIconButton name="search" label="全局搜索 (Ctrl+Shift+K)" @click="searchOpen = true" />
       <AppIconButton name="bell" label="通知中心" @click="notifyOpen = !notifyOpen" />
-      <AppButton variant="ghost" size="sm" @click="signOut">退出</AppButton>
     </template>
     <template #sidebar-partners>
-      <PartnerList :partners="partners" />
+      <PartnerList :partners="partners" allow-workspace />
     </template>
-    <ModelBanner settings-path="/settings" />
+    <template #sidebar-workspace>
+      <SidebarWorkspace />
+    </template>
+    <ModelBanner settings-path="/settings?section=providers" />
     <RouterView />
     <QuickSearchModal :open="searchOpen" :entries="searchEntries" @close="searchOpen = false" />
+    <AgentMindDrawer />
+    <SkillBuilder v-if="builder" :agent-id="builder.agentId" :mode="builder.mode" @close="closeBuilder()" />
     <NotificationPopover :open="notifyOpen" :items="notices" title="学习提醒" @close="notifyOpen = false" />
+    <ToastHost />
   </AppShell>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { RouterView, useRoute } from 'vue-router';
+import { RouterView, useRoute, useRouter } from 'vue-router';
 import {
-  AppButton, AppIconButton, AppShell, AppTag, ModelBanner,
-  NotificationPopover, PartnerList, QuickSearchModal,
+  AgentMindDrawer, AppButton, AppIconButton, AppShell, AppTag, ModelBanner,
+  NotificationPopover, PartnerList, QuickSearchModal, SidebarWorkspace, SkillBuilder,
+  builder, closeBuilder, requestNewChat,
   type NoticeEntry, type PartnerItem, type SearchEntry,
 } from '@superedu/ui';
-import { api, fetchPrefs, sessionBadge, wallpaperCss } from '@superedu/sdk';
-import { applyWallpaper } from '@superedu/ui';
+import { api, fetchPrefs, roleLabel, sessionBadge, wallpaperCss } from '@superedu/sdk';
+import { applyWallpaper, avatarUrl, initAvatar } from '@superedu/ui';
 import { brand, navGroups } from './app/navigation.ts';
 import { authReady, bindUnauthorized, loadSession, session, signOut, userLabel } from './app/auth.ts';
 import LoginView from './app/LoginView.vue';
+import ToastHost from './shared/ToastHost.vue';
 
 interface TimelineNodeLike { id: string; title: string; category: string; date: string | null; dateText: string }
 
+const router = useRouter();
 const route = useRoute();
+/** 设置页独占整屏：路由名是 settings 时不再渲染工作台外壳 */
+const isSettingsPage = computed(() => route.name === 'settings');
+
+/** 用户模块的三个动作：设置分区直达、退出、切换账号（都先干净退出再回登录页） */
+function openSettingsSection(section: string): void {
+  void router.push({ path: '/settings', query: { section } });
+}
+async function onLogout(): Promise<void> {
+  await signOut();
+}
+async function onSwitchAccount(): Promise<void> {
+  await signOut();
+  void router.replace('/');
+}
 const searchOpen = ref(false);
 const notifyOpen = ref(false);
 const modelReady = ref(true);
@@ -44,8 +69,9 @@ const upcoming = ref<TimelineNodeLike[]>([]);
 
 /** 伙伴状态只说真话：模型没配好就是「待配模型」，不写死「就绪」 */
 const partners = computed<PartnerItem[]>(() => [
-  { name: '助学导师', initial: '学', desc: '答疑 · 动画 · 资料 · 自测', to: '/', tone: '#2f7a52', status: modelReady.value ? '就绪' : '待配模型' },
-  { name: '赛事助手', initial: '赛', desc: '赛程 · 规程 · 备赛', to: '/competition', tone: '#e9703f' },
+  { name: '助学 Agent', short: '助学', icon: 'book', desc: '答疑 · 动画 · 资料 · 自测', to: '/', tone: '#2f7a52', tone2: '#5fb37f', status: modelReady.value ? '就绪' : '待配模型' },
+  { name: '学习规划 Agent', short: '规划', icon: 'chart', desc: '错题 · 薄弱点 · 今天学什么', to: '/?mode=plan', tone: '#3f6fd8', tone2: '#7fa4f6' },
+  { name: '赛事 Agent', short: '赛事', icon: 'trophy', desc: '赛程 · 规程 · 备赛', to: '/competition', tone: '#e9703f', tone2: '#f6a26a' },
 ]);
 
 const searchEntries: SearchEntry[] = [
@@ -106,6 +132,7 @@ async function syncWallpaper(): Promise<void> {
 // 先绑定 401 回登录页，再拉会话：顺序反了会让首个 401 丢失
 bindUnauthorized();
 onMounted(() => {
+  initAvatar();
   window.addEventListener('keydown', onKeyDown);
   void loadSession();
   void syncTopState();
@@ -113,10 +140,16 @@ onMounted(() => {
 onBeforeUnmount(() => { window.removeEventListener('keydown', onKeyDown); });
 
 /** 只有设置页走独立窗口：其它页面仍是工作台内的一页 */
-const standalone = computed(() => route.name === 'settings');
 
-const currentUser = computed(() => ({ ...userLabel(session.value), unread: notices.value.length }));
-// 游客/只读账号：把「数据不入库」放在顶栏，别让用户在退出后才发现产物没了
+const currentUser = computed(() => ({
+  avatarUrl: avatarUrl.value,
+  ...userLabel(session.value),
+  unread: notices.value.length,
+  account: session.value?.account ?? '',
+  role: session.value ? roleLabel(session.value.role) : '',
+  org: session.value?.orgName ?? '',
+}));
+// 游客/只读账号：把身份状态放在顶栏，让人一眼看到自己是以谁的身份在操作
 const trialBadge = computed(() => sessionBadge(session.value));
 </script>
 

@@ -27,6 +27,8 @@
       <p v-if="needsReview" class="note">有 {{ needsReview }} 个节点只有「月日」没有年份，日期待人工核对，不要直接当截止日用。</p>
     </section>
 
+    <CompetitionLibrary :show-ask="false" />
+
     <section class="block">
       <h2 class="block__t">赛事图鉴 <small>共 {{ total }} 项 · 比什么 / 什么时候 / 要交什么 / 看什么</small></h2>
       <div class="grid">
@@ -43,6 +45,7 @@ import { useRouter } from 'vue-router';
 import { AppButton, AppPage, AppTag } from '@superedu/ui';
 import { api } from '@superedu/sdk';
 import HubCard, { type HubEvent } from './components/HubCard.vue';
+import CompetitionLibrary from './components/CompetitionLibrary.vue';
 
 interface TimelineNode {
   id: string;
@@ -110,4 +113,8 @@ onMounted(load);
 a.node__src { color: var(--color-primary); }
 .note { margin: var(--space-3) 0 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--space-4); }
+@media (max-width: 1080px) {
+  .node { grid-template-columns: minmax(0, 1fr) auto; }
+  .node__title { grid-column: 1 / -1; white-space: normal; }
+}
 </style>

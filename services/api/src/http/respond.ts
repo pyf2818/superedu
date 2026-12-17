@@ -4,9 +4,18 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 export function corsHeaders(): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS,PATCH,DELETE',
     'Access-Control-Allow-Headers': 'Content-Type,Last-Event-ID',
   };
+}
+
+/** 带 HTTP 状态码的业务错误：路由/守卫抛出后由 router 统一按状态返回，4xx 是客户端错，不当服务端错处理 */
+export class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
 }
 
 export function sendJson(res: ServerResponse, status: number, data: unknown): void {
@@ -66,7 +75,7 @@ export async function readBody(req: IncomingMessage, limit = 8 * 1024 * 1024): P
   for await (const chunk of req) {
     const buf = chunk as Buffer;
     size += buf.length;
-    if (size > limit) throw new Error('请求体过大');
+    if (size > limit) throw new HttpError(413, '请求体过大');
     chunks.push(buf);
   }
   if (!chunks.length) return {};
@@ -75,7 +84,7 @@ export async function readBody(req: IncomingMessage, limit = 8 * 1024 * 1024): P
   try {
     return JSON.parse(text) as Record<string, unknown>;
   } catch {
-    throw new Error('请求体不是合法 JSON');
+    throw new HttpError(400, '请求体不是合法 JSON');
   }
 }
 

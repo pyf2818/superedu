@@ -48,11 +48,11 @@ const emit = defineEmits<{
 <style scoped>
 .bar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .bar__search { display: flex; flex: 1 1 260px; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }
-.bar__search input { flex: 1; min-width: 0; padding: 7px 0; font-size: var(--font-size-sm); color: var(--color-text); background: transparent; border: 0; outline: none; }
+.bar__search input { flex: 1; min-width: 0; padding: 7px 0; font-size: var(--font-size-sm); color: var(--color-text-primary); background: transparent; border: 0; outline: none; }
 .bar__clear { display: inline-flex; padding: 2px; color: var(--color-text-tertiary); background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
 .bar__filter { display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
 .bar__filter select { padding: 7px 0; font-size: var(--font-size-sm); color: var(--color-text-secondary); background: transparent; border: 0; outline: none; cursor: pointer; }
 .bar__modes { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
 .bar__mode { display: inline-flex; padding: 4px 6px; color: var(--color-text-tertiary); background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
-.bar__mode--on { background: var(--color-surface-2, rgba(0, 0, 0, 0.06)); color: var(--color-text); }
+.bar__mode--on { background: var(--color-surface-2, rgba(0, 0, 0, 0.06)); color: var(--color-text-primary); }
 </style>

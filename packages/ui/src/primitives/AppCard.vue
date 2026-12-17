@@ -38,7 +38,7 @@ withDefaults(defineProps<{ title?: string; description?: string }>(), { title: '
 }
 .card__titles { min-width: 0; }
 .card__title {
-  font-size: var(--font-size-md); font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-base); font-weight: var(--font-weight-semibold);
   letter-spacing: 0.01em;
 }
 .card__desc {

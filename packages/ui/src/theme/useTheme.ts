@@ -6,11 +6,15 @@
 import { ref, readonly } from 'vue';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
+/** 对比度：normal 常规；high 为弱视与强光环境准备，文字与边框拉到 AA 以上 */
+export type ContrastMode = 'normal' | 'high';
 export const themeModes: ThemeMode[] = ['light', 'dark', 'system'];
 export const THEME_STORAGE_KEY = 'superedu-theme';
+export const CONTRAST_STORAGE_KEY = 'superedu-contrast';
 
 const mode = ref<ThemeMode>('system');
 const resolved = ref<'light' | 'dark'>('light');
+const contrast = ref<ContrastMode>('normal');
 let initialized = false;
 
 /** 最近一次应用的壁纸：主题切换时要重算遮罩颜色，所以要留着 */
@@ -59,13 +63,31 @@ export function initTheme(): void {
   try { saved = (localStorage.getItem(THEME_STORAGE_KEY) as ThemeMode) ?? 'system'; } catch { /* noop */ }
   mode.value = themeModes.includes(saved) ? saved : 'system';
   paint();
+  try {
+    const savedContrast = localStorage.getItem(CONTRAST_STORAGE_KEY);
+    contrast.value = savedContrast === 'high' ? 'high' : 'normal';
+  } catch { /* noop */ }
+  paintContrast();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (mode.value === 'system') paint();
   });
 }
 
+/** 高对比度只切 html 上的一个属性，样式由 CSS 变量覆盖，不重渲染组件 */
+export function setContrast(next: ContrastMode): void {
+  contrast.value = next;
+  paintContrast();
+  try { localStorage.setItem(CONTRAST_STORAGE_KEY, next); } catch { /* 隐私模式忽略 */ }
+}
+
+function paintContrast(): void {
+  if (typeof document === 'undefined') return;
+  if (contrast.value === 'high') document.documentElement.setAttribute('data-contrast', 'high');
+  else document.documentElement.removeAttribute('data-contrast');
+}
+
 export function useTheme() {
-  return { mode: readonly(mode), resolved: readonly(resolved), setMode };
+  return { mode: readonly(mode), resolved: readonly(resolved), contrast: readonly(contrast), setMode, setContrast };
 }
 /** 供 index.html <head> 直接内联使用，保证首帧不闪白 */
 export const themeBootSnippet = 'see index.html inline script';

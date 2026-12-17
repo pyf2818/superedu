@@ -3,19 +3,36 @@
  * 身份来自服务端会话（HttpOnly Cookie），前端不再声明 role/ownerId。
  */
 import { ref } from 'vue';
-import { auth, UNAUTHORIZED_EVENT, userSubLabel, type RegisterInput, type RegisterableRole, type SessionUser } from '@superedu/sdk';
+import { auth, UNAUTHORIZED_EVENT, userSubLabel, type DemoAccount, type RegisterInput, type RegisterableRole, type SessionUser } from '@superedu/sdk';
 
 export const session = ref<SessionUser | null>(null);
 export const authReady = ref(false);
 export const authError = ref('');
 export const authNotice = ref('');
 
-/** 登录页展示的演示账号：口令与 auth 用户目录种子一致，仅用于校内试点 */
-export const DEMO_ACCOUNTS: Array<{ account: string; password: string; label: string }> = [
-  { account: 'zhang.teacher', password: 'Teach@2026', label: '张老师 · 软件技术' },
-  { account: 'li.teacher', password: 'Teach@2026', label: '李老师 · 计算机网络技术' },
-  { account: 'guest.demo', password: 'Guest@2026', label: '只读演示账号（口令登录，全站不可写）' },
+/**
+ * 登录页展示的演示账号：只给账号名与说明。
+ * 口令不写进前端源码——构建产物 dist/assets/*.js 是公开可下载的，写进去等于公开教师口令。
+ * 服务端开启试点开关后，口令才由 /auth/demo-accounts 下发（见 loadDemoAccounts）。
+ */
+export const DEMO_ACCOUNTS: Array<{ account: string; label: string }> = [
+  { account: 'zhang.teacher', label: '张老师 · 软件技术' },
+  { account: 'li.teacher', label: '李老师 · 计算机网络技术' },
+  { account: 'guest.demo', label: '演示账号（测试阶段，功能不受限）' },
 ];
+
+/** 实际展示的清单：服务端开了演示开关就用服务端下发的，否则沿用上面的账号名 */
+export const demoAccounts = ref<DemoAccount[]>([...DEMO_ACCOUNTS]);
+
+/** 取服务端的演示账号清单：没开开关就只留账号名，不显示任何口令 */
+export async function loadDemoAccounts(): Promise<void> {
+  try {
+    const res = await auth.demoAccounts('teacher');
+    if (res.items.length) demoAccounts.value = res.items;
+  } catch {
+    // 后端没起或没开演示开关：沿用本地的账号名清单
+  }
+}
 
 /** 教师端的自助注册只建教师账号：学生请到学生端注册，避免同一个人在两端各有一份身份 */
 export const REGISTER_ROLE: RegisterableRole = 'teacher';
@@ -61,7 +78,7 @@ export async function signUp(input: RegisterInput): Promise<boolean> {
   }
 }
 
-/** 游客快速查看：2 小时试用会话，数据只落在试用沙箱，退出即销毁 */
+/** 游客快速查看：2 小时试用会话，产物与资料保存在固定游客工作区，退出不销毁 */
 export async function enterAsGuest(): Promise<boolean> {
   authError.value = '';
   authNotice.value = '';
@@ -75,10 +92,15 @@ export async function enterAsGuest(): Promise<boolean> {
 }
 
 export async function signOut(): Promise<void> {
+  // 先清本地会话：界面立即切回登录页，不因登出请求悬挂而卡住
+  session.value = null;
   try {
-    await auth.logout();
-  } finally {
-    session.value = null;
+    await Promise.race([
+      auth.logout(),
+      new Promise<void>((resolve) => { setTimeout(resolve, 2000); }),
+    ]);
+  } catch {
+    // 已退出：服务端确认失败不打断用户
   }
 }
 
@@ -86,7 +108,9 @@ export async function signOut(): Promise<void> {
 export function bindUnauthorized(): void {
   const target = globalThis as { addEventListener?: (type: string, cb: () => void) => void };
   target.addEventListener?.(UNAUTHORIZED_EVENT, () => {
+    // 只有本来就有会话才提示「会话已过期」：首屏未登录时的 401 不该在登录页报红
+    const hadSession = session.value !== null;
     session.value = null;
-    authError.value = '会话已过期，请重新登录';
+    if (hadSession) authError.value = '会话已过期，请重新登录';
   });
 }

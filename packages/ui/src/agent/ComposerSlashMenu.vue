@@ -1,11 +1,12 @@
 <template>
   <div v-if="items.length" class="slash">
-    <p class="slash__head">{{ mode === 'slash' ? '快捷指令（/）' : '引入上下文（@）' }}</p>
+    <p class="slash__head">{{ mode === 'slash' ? '快捷指令（/）· ↑↓ 选择 · Enter 确认' : '引入上下文（@）' }}</p>
     <button
-      v-for="item in items"
-      :key="item.label"
+      v-for="(item, i) in items"
+      :key="item.trigger + i"
       type="button"
       class="slash__row"
+      :class="{ 'is-on': i === active }"
       @click="emit('pick', item)"
     >
       <span class="slash__key">{{ item.trigger }}</span>
@@ -16,14 +17,9 @@
 </template>
 
 <script setup lang="ts">
-export interface QuickInsertItem {
-  trigger: string;
-  label: string;
-  desc: string;
-  insert: string;
-}
+import type { QuickInsertItem } from './slash-items.ts';
 
-defineProps<{ mode: 'slash' | 'at'; items: QuickInsertItem[] }>();
+withDefaults(defineProps<{ mode: 'slash' | 'at'; items: QuickInsertItem[]; active?: number }>(), { active: 0 });
 const emit = defineEmits<{ pick: [item: QuickInsertItem] }>();
 </script>
 
@@ -41,7 +37,7 @@ const emit = defineEmits<{ pick: [item: QuickInsertItem] }>();
   padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent;
   cursor: pointer; text-align: left;
 }
-.slash__row:hover { background: var(--color-surface-hover); }
+.slash__row:hover, .slash__row.is-on { background: var(--color-surface-hover); }
 .slash__key { font-family: var(--font-family-mono); font-size: var(--font-size-xs); color: var(--color-accent); }
 .slash__label { font-size: var(--font-size-xs); color: var(--color-text-primary); font-weight: var(--font-weight-medium); }
 .slash__desc { font-size: 11px; color: var(--color-text-tertiary); }

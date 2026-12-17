@@ -66,11 +66,34 @@ export const api = {
   url: (path: string) => BASE + path,
 };
 
-/** 订阅任务事件流；返回取消函数。断线续传使用 lastEventId。Cookie 由浏览器同源自动携带。 */
-export function subscribeTaskEvents(taskId: string, onEvent: (e: AgentEvent) => void): () => void {
-  const source = new EventSource(BASE + '/tasks/' + taskId + '/stream');
+/**
+ * 订阅任务事件流；返回取消函数。断线续传使用 lastEventId。Cookie 由浏览器同源自动携带。
+ * onError 在流断开时触发（后端重启、代理断开）：界面据此提示「连接中断，点击重连」，不假装还在执行。
+ * since 是已收到的最后一帧序号：重连时带上它，服务端只补发新帧，不会把旧事件重放一遍。
+ */
+export function subscribeTaskEvents(
+  taskId: string,
+  onEvent: (e: AgentEvent, seq: number) => void,
+  onError?: (err: Error) => void,
+  since = 0,
+): () => void {
+  const source = new EventSource(BASE + '/tasks/' + taskId + '/stream' + (since > 0 ? '?since=' + since : ''));
   source.onmessage = (msg) => {
-    try { onEvent(JSON.parse(msg.data) as AgentEvent); } catch { /* 忽略坏帧 */ }
+    let event: AgentEvent;
+    try {
+      event = JSON.parse(msg.data) as AgentEvent;
+    } catch {
+      return; // 忽略坏帧
+    }
+    const seq = Number(msg.lastEventId) || 0;
+    onEvent(event, seq);
+    // 终态就收流：服务端 60ms 后也会关，客户端主动关可以避免浏览器几秒后自动重连挂一条空连接
+    if (event.type === 'task.completed' || event.type === 'task.failed') source.close();
+  };
+  source.onerror = () => {
+    // 断流后浏览器会自己反复重连（后端已重启时只会拿到 404）：停掉它，把选择权交回界面
+    source.close();
+    onError?.(new Error('事件流连接中断'));
   };
   return () => source.close();
 }

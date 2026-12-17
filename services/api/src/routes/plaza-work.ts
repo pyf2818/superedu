@@ -94,7 +94,8 @@ export function registerPlazaWorkRoutes(router: Router, workspaceRoot: string, r
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, artifactName), withAttribution(html, post, viewerRef.name), 'utf8');
     } catch (err) {
-      sendJson(res, 500, { error: 'fork_write_failed', message: '写入工作区失败：' + (err instanceof Error ? err.message : String(err)) });
+      console.error('[plaza-work] fork write failed', err);
+      sendJson(res, 500, { error: 'fork_write_failed', message: '写入工作区失败，请稍后重试' });
       return;
     }
 
@@ -153,12 +154,16 @@ export function registerPlazaWorkRoutes(router: Router, workspaceRoot: string, r
  * 附上来源头：广场约定要求引用他人内容注明来源，Fork 出来的文件自带出处，
  * 免得二次传播后没人知道原帖是谁的。
  */
+function commentSafe(text: string): string {
+  return String(text).replace(/[\r\n]+/g, ' ').replace(/--/g, '—').replace(/>/g, '＞').slice(0, 120);
+}
+
 function withAttribution(html: string, post: StoredPost, forkerName: string): string {
   const note = [
     '<!--',
-    '  来源：教学工作站用户广场 · 《' + post.title + '》',
-    '  原作者：' + post.author.name + (post.author.subLabel ? '（' + post.author.subLabel + '）' : ''),
-    '  Fork 人：' + forkerName + ' · ' + new Date().toISOString(),
+    '  来源：教学工作站用户广场 · 《' + commentSafe(post.title) + '》',
+    '  原作者：' + commentSafe(post.author.name) + (post.author.subLabel ? '（' + commentSafe(post.author.subLabel) + '）' : ''),
+    '  Fork 人：' + commentSafe(forkerName) + ' · ' + new Date().toISOString(),
     '  说明：源码原样复制，未执行；使用前请确认已获授权。',
     '-->',
   ].join('\n');

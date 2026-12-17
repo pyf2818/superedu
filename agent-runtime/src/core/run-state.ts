@@ -42,6 +42,7 @@ export function newRunState(deps: LoopDeps, input: TaskInput, steps: RuntimePlan
       platform: input.platform,
       user: input.user,
       kbBaseIds: input.kbBaseIds,
+      execMode: input.execMode ?? 'semi',
       sessionApprovals: new Set<string>(),
       unlockedTools: new Set<string>(),
       revisionCounts: new Map<string, number>(),

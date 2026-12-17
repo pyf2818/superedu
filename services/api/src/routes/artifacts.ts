@@ -28,7 +28,7 @@ const SANDBOX_CSP = "sandbox allow-scripts; default-src 'none'; style-src 'unsaf
 export type WorkspacePicker = (identity: Identity | null) => string;
 
 export function registerArtifactRoutes(router: Router, rootFor: WorkspacePicker): void {
-  // 目录按调用者解析：游客的产物落在试用沙箱，正式账号落在主工作区，二者不互相看见
+  // 目录按调用者解析：每个身份有自己的工作区（游客用固定游客目录），互相不串
   const dirOf = (identity: Identity | null): string => join(rootFor(identity), 'artifacts');
 
   // 版本分组：同一基名的多次产出放在一起，供「产物版本对比」选择
@@ -145,7 +145,8 @@ export function registerArtifactRoutes(router: Router, rootFor: WorkspacePicker)
         workDir: workRoot,
       });
     } catch (err) {
-      sendJson(res, 500, { error: 'export_failed', message: '导出异常：' + (err instanceof Error ? err.message : String(err)) });
+      console.error('[artifacts] export failed', err);
+      sendJson(res, 500, { error: 'export_failed', message: '导出异常，请稍后重试' });
       return;
     }
     if (!outcome.ok) {
@@ -174,8 +175,10 @@ export function registerArtifactRoutes(router: Router, rootFor: WorkspacePicker)
   router.get('/api/v1/artifacts/:name/raw', ({ res, params, identity }) => {
     const dir = dirOf(identity);
     const safe = basename(params.name ?? '');
-    const abs = join(dir, safe);
-    if (!safe || !existsSync(abs)) {
+    // 工作台上传的文件落在 uploads/，同名的 HTML 预览也从这里兜底，避免 404
+    const candidates = [join(dir, safe), join(rootFor(identity), 'uploads', safe)];
+    const abs = safe ? candidates.find((p) => existsSync(p)) : undefined;
+    if (!safe || !abs) {
       sendJson(res, 404, { error: 'not_found' });
       return;
     }

@@ -22,7 +22,8 @@
         class="card"
         @click="emit('pick', item.prompt)"
       >
-        <span class="card__no">{{ String(index + 1).padStart(2, '0') }}</span>
+        <span v-if="item.icon" class="card__icon"><AppIcon :name="item.icon" :size="14" /></span>
+        <span v-else class="card__no">{{ String(index + 1).padStart(2, '0') }}</span>
         <span class="card__label">{{ item.label }}</span>
         <span class="card__go" aria-hidden="true">→</span>
       </button>
@@ -34,6 +35,7 @@
 
 <script setup lang="ts">
 import type { StageSuggestion } from './types.ts';
+import AppIcon from '../primitives/AppIcon.vue';
 
 withDefaults(defineProps<{
   name: string;
@@ -59,7 +61,8 @@ const emit = defineEmits<{ pick: [prompt: string] }>();
 }
 .stage__mark {
   display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-full);
-  background: var(--color-primary); color: var(--color-on-primary); font-size: 11px; font-weight: 600;
+  background: transparent; color: var(--color-text-primary); border: 1px solid var(--color-border-strong);
+  font-size: 11px; font-weight: 600;
 }
 .stage__name { font-size: var(--font-size-xs); color: var(--color-text-secondary); font-weight: var(--font-weight-medium); }
 .stage__hi { margin: var(--space-2) 0 0; font-size: var(--font-size-2xl); line-height: 1.3; font-weight: var(--font-weight-semibold); color: var(--color-text-primary); }
@@ -76,6 +79,7 @@ const emit = defineEmits<{ pick: [prompt: string] }>();
 }
 .card:hover { border-color: var(--color-primary); transform: translateY(-1px); }
 .card__no { font-family: var(--font-family-mono); font-size: 11px; color: var(--color-accent); }
+.card__icon { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-xs); background: var(--color-code-bg); color: var(--color-primary); }
 .card__label { font-size: var(--font-size-sm); color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card__go { color: var(--color-text-tertiary); opacity: 0; transition: opacity 140ms ease; }
 .card:hover .card__go { opacity: 1; color: var(--color-primary); }

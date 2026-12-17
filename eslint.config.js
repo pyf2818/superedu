@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 
 /** 平台工程规则：可读性上限 + 结构约束，防止巨型文件与巨型组件回溯。 */
 export default [
-  { ignores: ['**/node_modules/**', '**/dist/**', '.tmp/**', 'temp/**', 'packages/design-tokens/generated/**'] },
+  { ignores: ['**/node_modules/**', '**/dist/**', '.tmp/**', 'temp/**', 'release/**', '.omc/**', 'packages/design-tokens/generated/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...pluginVue.configs['flat/essential'],
@@ -59,5 +59,22 @@ export default [
     // tools/scaffold 为一次性脚手架生成器，生成结构后即冻结，豁免体积限制
     files: ['tools/scaffold/**/*.mjs'],
     rules: { 'max-lines': 'off' },
+  },
+  {
+    // Electron 桌面壳：CommonJS 入口，允许 require/module/__dirname/process
+    files: ['desktop/**/*.cjs', 'desktop/**/*.mjs'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: {
+        process: 'readonly', console: 'readonly', Buffer: 'readonly', require: 'readonly',
+        module: 'readonly', exports: 'writable', __dirname: 'readonly', __filename: 'readonly',
+        setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly',
+        URL: 'readonly', TextEncoder: 'readonly', TextDecoder: 'readonly', fetch: 'readonly',
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+      'max-lines': ['error', { max: 380 }],
+    },
   },
 ];

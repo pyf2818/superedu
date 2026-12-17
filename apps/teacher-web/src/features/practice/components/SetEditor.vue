@@ -79,7 +79,7 @@ function submit(): void {
 .qs { display: grid; gap: var(--space-3); }
 .acts { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
 .field { padding: var(--space-2); font-size: var(--font-size-sm); border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); min-width: 0; }
+  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); min-width: 0; }
 .issues { margin: var(--space-3) 0 0; padding-left: var(--space-4); font-size: var(--font-size-xs); color: var(--color-danger); display: grid; gap: 2px; }
 .issues__more { color: var(--color-text-tertiary); }
 .ok { margin-top: var(--space-3); font-size: var(--font-size-xs); color: var(--color-text-tertiary); }

@@ -6,14 +6,20 @@
  *  - 观察优先用 CDP Accessibility.getFullAXTree（语义更准、可按 backendNodeId 定位），
  *    失败自动回退 DOM 快照；两种来源的 Ref 都是 gN-eM，模型侧没有两套语法；
  *  - 每次 act 前按 Ref 解析元素，Ref 失效直接 stale_handle，绝不猜一个「差不多的元素」；
+ *  - 导航只认站点白名单：没有白名单就不给导航能力，白名单外一律 site_not_allowed；
+ *  - 提交类控件只认 submit 动作（走人工审批）：click/type 命中就拒，不给绕审批的口子；
+ *  - 敏感字段（口令/验证码/令牌）不论句柄还是语义，一律不代填；
  *  - 提交类动作执行后做回执三重校验，证据不足就如实返回 receipt_incomplete。
  */
 import { collectAxNodes } from '../browser/axtree.ts';
-import { buildSnapshot, collectSnapshot, resolveUid, type Snapshot } from '../browser/snapshot.ts';
+import { buildSnapshot, collectSnapshot, resolveUid, riskOfEntry, type Snapshot } from '../browser/snapshot.ts';
+import { isSensitiveEntry } from '../browser/risk.ts';
+import { decideSite } from '../browser/policy.ts';
 import type { GuiActResult, GuiDriver, GuiObservation } from '../../core/gui-loop.ts';
 import type { GuiAction } from './action-space.ts';
 import { locateBySnapshot } from './locate.ts';
 import { verifyReceipt, type ReceiptResult } from './receipt.ts';
+import type { BrowserSiteRule } from '../../../../packages/sdk/src/index.ts';
 
 export interface CdpLike {
   evalValue<T>(expression: string, timeoutMs?: number): Promise<T>;
@@ -107,6 +113,11 @@ export interface CdpDriverOptions {
   maxChars?: number;
   /** 提交后回执校验的期待关键词（如「报名成功」） */
   expectReceiptWords?: string[];
+  /**
+   * 站点白名单规则：navigate 只认名单内的站点。
+   * 不给就等于没有准入能力——宁可不给导航，也不要无白名单地跳到任意站点（并在导航前硬拦）。
+   */
+  siteRules?: BrowserSiteRule[];
 }
 
 export function createCdpGuiDriver(
@@ -138,9 +149,16 @@ export function createCdpGuiDriver(
         return { ok: true, digest: '滚动一屏' };
       }
       if (action.name === 'navigate') {
-        if (!/^https?:\/\//i.test(action.url ?? '')) return { ok: false, digest: '网址不合法，未导航', error: 'url_invalid' };
-        await session.evalValue('(() => { location.href = ' + literal(action.url ?? '') + '; return true; })()', 8000);
-        return { ok: true, digest: '打开 ' + action.url };
+        const url = action.url ?? '';
+        if (!/^https?:\/\//i.test(url)) return { ok: false, digest: '网址不合法，未导航', error: 'url_invalid' };
+        // 白名单是硬边界：没有规则就不给导航能力（宁可不给能力，也不要无白名单导航）
+        if (!opts.siteRules || opts.siteRules.length === 0) {
+          return { ok: false, digest: '未配置站点白名单，导航能力不可用', error: 'site_not_allowed' };
+        }
+        const decision = decideSite(url, opts.siteRules);
+        if (!decision.ok) return { ok: false, digest: '不在站点白名单内：' + decision.host, error: 'site_not_allowed' };
+        await session.evalValue('(() => { location.href = ' + literal(decision.url) + '; return true; })()', 8000);
+        return { ok: true, digest: '打开 ' + decision.url };
       }
       const snapshot = current ?? await collect(session, generation, opts.maxChars);
       const intent = action.name === 'type' ? 'type' : 'click';
@@ -159,6 +177,17 @@ export function createCdpGuiDriver(
       }
       if (!entry) return { ok: false, digest: '定位失败：没有可用控件', error: 'no_entry' };
       const name = entry.name || entry.role;
+      // 敏感字段（口令/验证码/令牌）一律不代填：句柄路径也必须拦，不能只靠语义定位那一层
+      if (action.name === 'type' && isSensitiveEntry(entry)) {
+        return { ok: false, digest: '目标是敏感字段（口令/验证码/令牌类），按红线不代填', error: 'sensitive' };
+      }
+      // 提交类控件只能走 submit 动作（带人工审批）：click/type 按 L2 放行就是绕过审批
+      if (action.name === 'click' || action.name === 'type') {
+        const risk = riskOfEntry(entry, action.name);
+        if (risk.level === 'L3') {
+          return { ok: false, digest: '「' + name + '」是提交类控件，不能用 ' + action.name + ' 绕过人工审批，请改用 submit 动作', error: 'needs_approval_submit' };
+        }
+      }
       const urlBefore = await session.evalValue<string>(URL_JS, 5000).catch(() => '');
       const textBefore = await session.evalValue<string>(READ_JS, 5000).catch(() => '');
 

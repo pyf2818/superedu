@@ -1,6 +1,6 @@
 /** 单次工具调用：PreToolUse 门禁 → 审批 → 执行 → PostToolUse 验真 → 长结果落盘 → 原生 toolCallId 回灌 */
 import type { AgentEvent, ArtifactRef, RiskLevel } from '../../../packages/sdk/src/index.ts';
-import { classify, needsHuman } from '../policy/levels.ts';
+import { classify, shouldAsk } from '../policy/levels.ts';
 import type { ApprovalGate } from '../policy/approval.ts';
 import { argsFingerprint } from '../policy/approval.ts';
 import type { ToolRegistry } from '../tools/registry.ts';
@@ -56,7 +56,7 @@ function createInnerToolRunner(env: CallEnv): NonNullable<ToolContext['innerTool
     if (level === 'L4') return { ok: false, digest: '内层调用命中禁止清单，已拦截：' + name, error: 'denied' };
     if (env.blocked.has(name)) return { ok: false, digest: '内层调用被拒绝（同一步内此前已拒绝）：' + name, error: 'denied' };
     const argsKey = argsFingerprint(args);
-    if (needsHuman(level) && !env.gate.sessionApproved(env.taskId, name, argsKey)) {
+    if (shouldAsk(level, env.toolCtx.execMode) && !env.gate.sessionApproved(env.taskId, name, argsKey)) {
       const asked = await env.gate.ask({ taskId: env.taskId, level, action: name, preview: JSON.stringify(args).slice(0, 300) });
       if (asked.decision === 'reject' || asked.decision === 'read_only') {
         return { ok: false, digest: '用户' + (asked.decision === 'reject' ? '拒绝执行' : '要求只读') + '，内层调用未执行：' + name, error: 'denied' };
@@ -88,7 +88,7 @@ export async function runToolCall(call: ModelToolCall, env: CallEnv): Promise<bo
   if (level === 'L4') return refuse(call, env, '命中禁止清单，已拦截');
   // 会话级放行按（工具名 + 参数指纹）记账：批过一次不代表同工具换参数也能直接跑
   const argsKey = argsFingerprint(call.args);
-  if (needsHuman(level) && !env.gate.sessionApproved(taskId, call.name, argsKey)) {
+  if (shouldAsk(level, env.toolCtx.execMode) && !env.gate.sessionApproved(taskId, call.name, argsKey)) {
     const asked = await env.gate.ask({ taskId, level, action: call.name, preview: JSON.stringify(call.args).slice(0, 300) });
     if (asked.decision === 'reject' || asked.decision === 'read_only') {
       return refuse(call, env, '用户' + (asked.decision === 'reject' ? '拒绝执行' : '要求只读') + '，本次未执行');

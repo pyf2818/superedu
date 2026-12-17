@@ -58,8 +58,8 @@ const events = createEventBus();
 let asked = null;
 const gate = createApprovalGate((req) => {
   asked = req;
-  // 立即拒绝：模拟教师点「拒绝」
-  gate.decide(req.approvalId, 'reject');
+  // 立即拒绝：模拟教师点「拒绝」（带上 taskId：门禁会核对审批单归属）
+  gate.decide(req.taskId, req.approvalId, 'reject');
 });
 const tools = createToolRegistry();
 

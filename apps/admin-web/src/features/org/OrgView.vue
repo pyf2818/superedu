@@ -24,6 +24,11 @@
         <OrgTree :units="units" :counts="memberCounts" />
         <div class="new">
           <input v-model="newClassName" class="field" placeholder="新班级名称，例如 软件2304" />
+          <!-- 上级单位由管理员自己选，默认空（挂到根）：不再默认落到第一个专业下 -->
+          <select v-model="newClassParent" class="field">
+            <option value="">上级单位：根节点</option>
+            <option v-for="u in parentUnits" :key="u.id" :value="u.id">{{ u.name }}（{{ u.kind === 'college' ? '院系' : '专业' }}）</option>
+          </select>
           <AppButton size="sm" :disabled="!newClassName.trim() || busy" @click="addClass">新建班级</AppButton>
         </div>
       </AppCard>
@@ -57,6 +62,8 @@ const members = ref<OrgMember[]>([]);
 const summary = ref<OrgSummary>({ units: 0, members: 0, byRole: [], byKind: [], disabled: 0 });
 const keyword = ref('');
 const newClassName = ref('');
+/** 新班级的上级单位：默认空（挂根），院系与专业都可以选 */
+const newClassParent = ref('');
 const busy = ref(false);
 const error = ref('');
 
@@ -119,10 +126,14 @@ async function guard(action: () => Promise<unknown>): Promise<void> {
   }
 }
 
+/** 新建班级的可选上级：班级之上是院系或专业；class 不能作为上级 */
+const parentUnits = computed(() => units.value.filter((u) => u.kind !== 'class'));
+
 async function addClass(): Promise<void> {
-  const parent = units.value.find((u) => u.kind === 'major') ?? null;
+  const parent = units.value.find((u) => u.id === newClassParent.value) ?? null;
   await guard(() => createOrgUnit({ name: newClassName.value.trim(), kind: 'class', parentId: parent?.id ?? null }));
   newClassName.value = '';
+  newClassParent.value = '';
 }
 
 async function changeRole(id: string, role: OrgMember['role']): Promise<void> {
@@ -141,7 +152,7 @@ onMounted(refresh);
 .grid { display: grid; gap: var(--space-4); }
 .new, .search { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
 .field { flex: 1; min-width: 140px; padding: var(--space-2); font-size: var(--font-size-xs);
-  border: 1px solid var(--color-border); border-radius: var(--radius-xs); background: var(--color-surface); color: var(--color-text); }
+  border: 1px solid var(--color-border); border-radius: var(--radius-xs); background: var(--color-surface); color: var(--color-text-primary); }
 .banner { margin-bottom: var(--space-3); font-size: var(--font-size-sm); color: var(--color-danger); }
 @media (min-width: 1080px) { .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); } }
 </style>

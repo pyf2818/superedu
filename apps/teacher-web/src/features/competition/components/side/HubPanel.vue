@@ -105,10 +105,10 @@ onMounted(() => { void reload(); });
 .hub__head { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .hub__title { margin: 0; font-size: var(--font-size-sm); }
 .hub__sub { margin: 2px 0 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); line-height: 1.5; }
-.hub__search { width: 100%; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); font-size: var(--font-size-xs); }
+.hub__search { width: 100%; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text-primary); font-size: var(--font-size-xs); }
 .hub__chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
 .hub__chip { border: 1px solid var(--color-border); background: transparent; color: var(--color-text-secondary); border-radius: 999px; padding: 2px 10px; font-size: var(--font-size-xs); cursor: pointer; }
-.hub__chip.is-on { background: var(--color-accent-soft, rgba(78,161,255,.16)); border-color: var(--color-accent); color: var(--color-text); }
+.hub__chip.is-on { background: var(--color-accent-soft, rgba(78,161,255,.16)); border-color: var(--color-accent); color: var(--color-text-primary); }
 .hub__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .hub__card { border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); overflow: hidden; }
 .hub__card.is-open { border-color: var(--color-accent); }
@@ -120,7 +120,7 @@ onMounted(() => { void reload(); });
 .hub__body { padding: 0 10px 10px; border-top: 1px dashed var(--color-border); }
 .hub__alias { margin: 8px 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); line-height: 1.5; }
 .hub__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.hub__grid b { font-size: var(--font-size-xs); color: var(--color-text); }
+.hub__grid b { font-size: var(--font-size-xs); color: var(--color-text-primary); }
 .hub__grid ul { margin: 2px 0 0; padding-left: 16px; }
 .hub__grid li { font-size: var(--font-size-xs); color: var(--color-text-secondary); line-height: 1.6; }
 .hub__caution { margin: 10px 0 4px; font-size: var(--font-size-xs); color: var(--color-warning, #d97706); }

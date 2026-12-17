@@ -37,7 +37,8 @@ const asideOpen = ref(true);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  background: var(--color-bg);
+  /* 背景交给外壳的粒子层，这里不铺底色 */
+  background: transparent;
 }
 .wb__main { min-width: 0; padding: var(--space-6) var(--space-6) var(--space-12, 48px); }
 .wb__aside {

@@ -58,7 +58,7 @@ export function registerKbRoutes(router: Router, kb: KnowledgeService, safety: S
       ? kb.ensurePersonalBase(scope.ownerId, scope.role).id
       : (requested && usable.includes(requested) ? requested : kb.ensurePersonalBase(scope.ownerId, scope.role).id);
     if (side === 'teacher' && requested && !usable.includes(requested)) {
-      sendJson(res, 403, { error: 'base_forbidden' });
+      sendJson(res, 403, { error: 'base_forbidden', message: '只能写入自己可见的知识库' });
       return;
     }
     // 入库前预审：block 直接拦截并进复核队列；watch 命中达阈值时仍入库但标记待复核

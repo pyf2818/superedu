@@ -102,7 +102,7 @@ onMounted(() => { void refresh(); });
 .filters { display: flex; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-3); flex-wrap: wrap; }
 .field { display: grid; gap: 4px; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .field select { padding: 4px var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm);
-  background: var(--color-surface); color: var(--color-text); }
+  background: var(--color-surface); color: var(--color-text-primary); }
 .banner { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--color-code-bg);
   color: var(--color-danger); font-size: var(--font-size-sm); margin-bottom: var(--space-4); }
 </style>

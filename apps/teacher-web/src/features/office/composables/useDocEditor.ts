@@ -36,24 +36,30 @@ export function useDocEditor() {
     }
   }
 
+  let openSeq = 0;
+
   async function open(name: string): Promise<void> {
     if (!name) return;
+    const seq = ++openSeq;
     loading.value = true;
     error.value = '';
     try {
       const res = await fetchDoc(name);
+      if (seq !== openSeq) return;
       view.value = res.item;
       active.value = name;
       dirty.value = false;
       savedAt.value = new Date(res.item.updatedAt).toLocaleTimeString('zh-CN', { hour12: false });
     } catch (err) {
+      if (seq !== openSeq) return;
       view.value = null;
+      active.value = '';
       const raw = err instanceof Error ? err.message : String(err);
       error.value = /40[34]/.test(raw)
         ? '这份文件不在可编辑清单里（或已被移走）：PDF/PPT 等只读格式请下载后查看，需要改内容可以先导出为 Word / Excel。'
         : '打开失败：' + raw;
     } finally {
-      loading.value = false;
+      if (seq === openSeq) loading.value = false;
     }
   }
 

@@ -6,4 +6,8 @@ export { default as AppTopBar } from './AppTopBar.vue';
 export { default as AppNavList } from './AppNavList.vue';
 export { default as AppNavItem } from './AppNavItem.vue';
 export { default as AppUserCard } from './AppUserCard.vue';
+export { default as PaneResizeHandle } from './PaneResizeHandle.vue';
+export { usePaneResize } from './usePaneResize.ts';
+export type { PaneResizeOptions } from './usePaneResize.ts';
+export { avatarUrl, initAvatar, setAvatar, clearAvatar, readAvatarFile, initialOf, toneOf } from './user-avatar.ts';
 export type { NavGroupShape, NavItemShape, SidebarUserShape } from './nav-types.ts';

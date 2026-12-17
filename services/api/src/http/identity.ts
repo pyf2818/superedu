@@ -13,7 +13,13 @@ export function readSessionToken(req: IncomingMessage): string {
   if (!raw) return '';
   for (const part of raw.split(';')) {
     const [name, ...rest] = part.trim().split('=');
-    if (name === SESSION_COOKIE) return decodeURIComponent(rest.join('='));
+    if (name === SESSION_COOKIE) {
+      try {
+        return decodeURIComponent(rest.join('='));
+      } catch {
+        return '';
+      }
+    }
   }
   return '';
 }

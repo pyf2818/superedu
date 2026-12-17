@@ -51,7 +51,7 @@ function date(ts: number): string {
 <style scoped>
 .row { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-3); }
 .field { flex: 1; min-width: 140px; padding: var(--space-2); font-size: var(--font-size-sm);
-  border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); }
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); }
 .list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .item { border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
 .item--on { border-color: var(--color-primary); }

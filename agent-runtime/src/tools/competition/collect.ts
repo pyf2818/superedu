@@ -5,14 +5,21 @@ import { join } from 'node:path';
 import { extractAttachments, extractNodes, type Attachment, type AwardItem, type RawSource, type TimelineNode } from './extract.ts';
 import { extractNodesWithLlm, type LlmExtract } from './extract-llm.ts';
 import { extractAwards, nodesFromAttachment, parseAttachment } from './attachment-text.ts';
-import { compDir, readState, sortNodes, writeState } from './store.ts';
+import { compDir, readState, sortNodes, sourceTextPath, writeState } from './store.ts';
+import { isOutboundSafe } from './outbound-safety.ts';
+import { cleanPageText, discoverLinks, htmlToText } from './crawl.ts';
 
 /** 采集器标识：便于站点方识别来源，也提醒抓取行为是只读的 */
 const UA = 'SupereduBot/0.1 (teaching-workstation; read-only competition digest)';
 const MAX_ATTACHMENTS = 5;
+/** 除源页面本身外，再跟一层同站页面（公告列表、通知详情、赛程页） */
+const MAX_FOLLOW_PAGES = 6;
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
 async function fetchPage(url: string, timeoutMs = 8000): Promise<{ ok: true; html: string } | { ok: false; error: string }> {
+  // 抓取前再过一道出网安全闸：登记时校验过，抓取时再拒一次，防「登记后 DNS 被改指内网」
+  const safe = await isOutboundSafe(url);
+  if (!safe.ok) return { ok: false, error: safe.error };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -26,14 +33,17 @@ async function fetchPage(url: string, timeoutMs = 8000): Promise<{ ok: true; htm
   }
 }
 
-export function addSource(
+export async function addSource(
   root: string,
   input: { name: string; kind: 'http' | 'local'; url?: string; text?: string },
-): { ok: true; source: RawSource } | { ok: false; error: string } {
+): Promise<{ ok: true; source: RawSource } | { ok: false; error: string }> {
   const name = input.name.trim();
   if (!name) return { ok: false, error: '请填写信息源名称' };
   if (input.kind === 'http') {
     if (!input.url || !/^https?:\/\//i.test(input.url)) return { ok: false, error: 'http 源必须填写 http(s) 网址' };
+    // 出网地址安全闸：登记时先拒内网/保留地址，抓取时 fetchPage 还会再拒一次
+    const safe = await isOutboundSafe(input.url);
+    if (!safe.ok) return { ok: false, error: safe.error };
   } else if (!input.text || input.text.trim().length < 20) {
     return { ok: false, error: 'local 源请粘贴不少于 20 字的官方原文内容' };
   }
@@ -58,6 +68,11 @@ async function downloadAttachment(
   dir: string,
   attachment: { name: string; url: string },
 ): Promise<{ record: Attachment; bytes: Uint8Array | null }> {
+  // 附件链接出自页面正文，可能是内网地址：下载前也过出网闸
+  const safe = await isOutboundSafe(attachment.url);
+  if (!safe.ok) {
+    return { record: { name: attachment.name, url: attachment.url, status: 'failed', error: safe.error }, bytes: null };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
@@ -138,8 +153,18 @@ export async function collect(
         continue;
       }
       html = res.html;
-      text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ');
-      text = text.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+      // 完整抓取：源页面先拿，再跟一层同站页面（公告 / 通知 / 赛程详情），全部正文合并落盘
+      // 先转纯文本再清洗：去掉站点导航/页脚/面包屑，只留正文，抽取与预览都用干净内容
+      const parts: string[] = [cleanPageText(htmlToText(html))];
+      const followed = discoverLinks(html, source.url ?? '', MAX_FOLLOW_PAGES);
+      for (const link of followed) {
+        const sub = await fetchPage(link, 6000);
+        if (!sub.ok) continue;
+        parts.push(cleanPageText(htmlToText(sub.html)));
+        html += '\n' + sub.html;
+      }
+      source.pagesFetched = 1 + followed.length;
+      text = parts.join('\n');
     }
     // 归一化空白：HTML 标签被替换成空格后，中文句子会被打散（如「自 2025 年 12 月 1 日」），先按行压缩再去除中文之间的空格
     text = text.split(/\r?\n/).map((line) => line.replace(/\s+/g, ' ').replace(/\s*([\u4e00-\u9fa5])\s*/g, '$1').trim()).filter(Boolean).join('\n');
@@ -176,6 +201,12 @@ export async function collect(
     source.lastError = undefined;
     source.lastRunAt = at;
     source.nodeCount = nodes.length;
+    // 完整正文落盘：侧边栏预览看的是整页抓取内容，不是几句摘要
+    if (text.trim()) {
+      writeFileSync(sourceTextPath(root, source.id), text, 'utf8');
+      source.contentChars = text.length;
+      source.contentAt = at;
+    }
     runs.push({ sourceId: source.id, status: 'ok', nodes: nodes.length });
   }
 

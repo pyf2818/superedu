@@ -118,6 +118,8 @@ export function createProtocolContext(options: {
   taskId?: string;
   permissionMode?: 'default' | 'plan' | 'bypass';
   state?: ProtocolContext['state'];
+  /** 内层工具调用执行器（REPL 等容器工具经它过审批门禁） */
+  innerToolRunner?: ProtocolContext['innerToolRunner'];
 }): ProtocolContext {
   return {
     workspaceRoot: options.workspaceRoot,
@@ -126,6 +128,7 @@ export function createProtocolContext(options: {
     agentId: options.agentId,
     taskId: options.taskId,
     permissionMode: options.permissionMode ?? 'default',
+    innerToolRunner: options.innerToolRunner,
   };
 }
 
@@ -205,7 +208,8 @@ export function toKernelSpec(tool: Tool, deps?: ProtocolDeps): ToolSpec {
     description: typeof tool.description({}) === 'string' ? String(tool.description({})) : tool.name,
     parameters: promptParameters(tool.inputSchema),
     async handler(args, ctx: ToolContext): Promise<KernelToolResult> {
-      const protocolCtx = createProtocolContext({ workspaceRoot: ctx.workspace.root, deps, agentId: ctx.user.id, taskId: ctx.taskId });
+      // 把内核注入的内层执行器（REPL 等容器工具过审批门禁用）带进协议上下文
+      const protocolCtx = createProtocolContext({ workspaceRoot: ctx.workspace.root, deps, agentId: ctx.user.id, taskId: ctx.taskId, innerToolRunner: ctx.innerToolRunner });
       try {
         const out = await runProtocolTool(tool.name, args, protocolCtx);
         return { ok: true, digest: summarize(out.data), data: out.data };

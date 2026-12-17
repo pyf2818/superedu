@@ -31,6 +31,8 @@ export interface SubmitInput {
   multiAgent?: boolean;
   /** 模型推理强度：与教师端对齐，输入器上的「快速/均衡/高推理」才真的生效 */
   reasoningEffort?: 'low' | 'medium' | 'high';
+  /** 执行模式：auto 只问 L3 危险操作；semi 计划先确认+L3 问；manual 每个非只读都问 */
+  execMode?: 'auto' | 'semi' | 'manual';
 }
 
 export function submitTask(input: SubmitInput): Promise<{ taskId: string; intent: string; model?: string }> {
@@ -61,6 +63,15 @@ export interface KbDoc { id: string; baseId: string; title: string; mime: string
 export function fetchKbDocs(baseId?: string): Promise<{ items: KbDoc[] }> {
   const suffix = baseId ? '?baseId=' + encodeURIComponent(baseId) : '';
   return api.get('/kb/documents' + suffix);
+}
+
+/** 单篇原文（全文，按可见性过滤） */
+export function fetchKbDoc(docId: string): Promise<{ doc: { id: string; baseId: string; title: string; mime: string; size: number; text: string } }> {
+  return api.get('/kb/documents/' + encodeURIComponent(docId));
+}
+
+export function removeKbDoc(docId: string): Promise<{ removed: boolean }> {
+  return api.post('/kb/documents/' + encodeURIComponent(docId) + '/remove');
 }
 
 export function uploadMaterial(input: { title: string; text: string; mime?: string }): Promise<{ docId: string; chunks: number; baseId: string; stats: KbStats }> {

@@ -33,6 +33,8 @@ export interface SubmitInput {
   multiAgent?: boolean;
   /** 模型推理强度 */
   reasoningEffort?: 'low' | 'medium' | 'high';
+  /** 执行模式：auto 只问 L3 危险操作；semi 计划先确认+L3 问；manual 每个非只读都问 */
+  execMode?: 'auto' | 'semi' | 'manual';
 }
 
 /** 数据文件（办公 Agent 的输入源表）：只走文本通道，不做二进制上传 */
@@ -97,6 +99,11 @@ export interface CompSource {
   lastError: string | null;
   nodeCount: number;
   createdAt: string;
+  /** 上次采集抓到的完整正文规模（0/未采集时缺省） */
+  contentChars?: number;
+  contentAt?: string | null;
+  /** 上次采集一共抓了几页（源页面 + 同站跟进页） */
+  pagesFetched?: number;
 }
 
 export interface CompNode {
@@ -118,6 +125,13 @@ export interface CompRemoteFile { name: string; url: string; status: 'downloaded
 
 export interface CompPreset {
   id: string; name: string; url: string; scope: '国家级' | '省级' | '行业' | '国际'; note: string; verified: boolean; imported: boolean;
+}
+
+/** 某个信息源最近一次抓到的整页原文：侧边栏预览用它，不用节点里的证据摘要 */
+export interface CompSourceContent { sourceId: string; name: string; url: string | null; chars: number; contentAt: string | null; content: string }
+
+export function fetchCompSourceContent(sourceId: string): Promise<CompSourceContent> {
+  return api.get('/competition/sources/' + encodeURIComponent(sourceId) + '/content');
 }
 
 export function fetchCompPresets(): Promise<{ scopes: string[]; items: CompPreset[] }> {
@@ -224,7 +238,7 @@ export interface HealthInfo {
   modelState?: { ready: boolean; label: string; hint?: string };
 }
 
-/** 当前身份真正落盘的工作区：游客拿到的是试用沙箱，界面标签必须说清是哪一个 */
+/** 当前身份真正落盘的工作区：游客用固定游客目录，界面标签必须说清是哪一个 */
 export interface WorkspaceInfo { workspace: string; trial: boolean }
 
 export function fetchWorkspace(): Promise<WorkspaceInfo> {

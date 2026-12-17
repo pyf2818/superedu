@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Attachment, AwardItem, RawSource, TimelineNode } from './extract.ts';
+import { decodeEntities } from './crawl.ts';
 
 export interface CollectRecord {
   sourceId: string;
@@ -49,7 +50,7 @@ export function readState(root: string): CompetitionState {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<CompetitionState>;
     return {
       sources: raw.sources ?? [],
-      nodes: raw.nodes ?? [],
+      nodes: (raw.nodes ?? []).map((n) => ({ ...n, title: decodeEntities(n.title ?? ''), evidence: typeof n.evidence === 'string' ? decodeEntities(n.evidence) : n.evidence })),
       attachments: raw.attachments ?? [],
       awards: Array.isArray(raw.awards) ? raw.awards : [],
       runs: raw.runs ?? [],
@@ -73,4 +74,16 @@ export function sortNodes(nodes: TimelineNode[]): TimelineNode[] {
     if (b.date) return 1;
     return 0;
   });
+}
+
+/** 每个源最近一次抓到的完整正文单独落文件：不进 state.json，避免把状态文件撑大 */
+export function sourceTextPath(root: string, sourceId: string): string {
+  const dir = join(compDir(root), 'sources');
+  mkdirSync(dir, { recursive: true });
+  return join(dir, sourceId.replace(/[^\w-]/g, '_') + '.txt');
+}
+
+export function readSourceText(root: string, sourceId: string): string {
+  const path = sourceTextPath(root, sourceId);
+  return existsSync(path) ? readFileSync(path, 'utf8') : '';
 }

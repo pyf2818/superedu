@@ -38,7 +38,7 @@ export function useSettingsScreen() {
   const account = computed(() => ({
     name: session.value?.name ?? '未登录',
     account: session.value?.account ?? '-',
-    roleLabel: roleLabel(session.value?.role ?? 'teacher'),
+    roleLabel: roleLabel(session.value?.role ?? 'student'),
     orgName: session.value?.orgName ?? '',
     badge: sessionBadge(session.value),
   }));
@@ -56,7 +56,7 @@ export function useSettingsScreen() {
     const data = await fetchPrefs();
     prefs.value = data.prefs;
     status.value = data.status;
-    setMode(data.prefs.theme);
+    // 不在加载时用服务端偏好覆盖本机主题：顶栏切的主题只写本机，打开设置不该变脸
     paintWallpaper(data.prefs);
     await Promise.all([loadVersions(), loadSessions(), loadHealth()]);
   }

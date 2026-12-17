@@ -43,8 +43,10 @@ export function mergeRouting(current: CapabilityRouting, patch: unknown): Capabi
     const baseUrl = raw.baseUrl === undefined ? current2.baseUrl : String(raw.baseUrl).trim().slice(0, 300);
     const model = raw.model === undefined ? current2.model : String(raw.model).trim().slice(0, 120);
     const kind = raw.kind === 'local' ? 'local' : raw.kind === 'remote' ? 'remote' : current2.kind;
-    // 配置不全的 custom 路由回落成 default：不把这个能力位打成空的
-    const effective = source2 === 'custom' && !(baseUrl && model) ? 'default' : source2;
+    // 配置不全的 custom 路由回落成 default：不把这个能力位打成空的；
+    // 只切 source 的 patch（未显式带 baseUrl/model）沿用当前配置，便于界面先切后填。
+    const explicit = raw.baseUrl !== undefined || raw.model !== undefined;
+    const effective = source2 === 'custom' && explicit && !(baseUrl && model) ? 'default' : source2;
     next[capability] = { source: effective, baseUrl, model, kind };
   }
   return next;

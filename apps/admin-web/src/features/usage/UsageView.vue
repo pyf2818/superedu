@@ -72,7 +72,7 @@ onMounted(() => { void refresh(); });
 
 <style scoped>
 .selector { padding: 4px var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm);
-  background: var(--color-surface); color: var(--color-text); font-size: var(--font-size-sm); }
+  background: var(--color-surface); color: var(--color-text-primary); font-size: var(--font-size-sm); }
 .banner { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--color-code-bg);
   color: var(--color-danger); font-size: var(--font-size-sm); margin-bottom: var(--space-4); }
 .table-wrap { overflow-x: auto; }

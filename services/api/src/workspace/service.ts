@@ -1,6 +1,6 @@
 /** 工作空间服务：绑定取舍的唯一入口——路由只调用这里，运行时按这里给出的路径起沙箱 */
 import { join } from 'node:path';
-import { createBindingStore, validateDir, type WorkspaceView } from './store.ts';
+import { createBindingStore, validateDir, validateBind, type WorkspaceView } from './store.ts';
 
 export interface WorkspaceService {
   /** 当前用户真正生效的目录：绑过且仍然有效才是 bound=true */
@@ -29,7 +29,8 @@ export function createWorkspaceService(input: { dataDir: string; defaultRoot: st
   return {
     view,
     bind(userId, raw) {
-      const checked = validateDir(raw);
+      // 新绑定先过策略（主目录子树 / 配置根目录 / 黑名单）；老绑定在 view() 里仍只查存在性，不致静默失效
+      const checked = validateBind(raw);
       if (!checked.ok) return { ok: false, code: checked.code, message: checked.message };
       store.set(userId, { path: checked.path, boundAt: Date.now() });
       return { ok: true, view: view(userId) };

@@ -10,7 +10,7 @@ import type { KnowledgeService } from '../kb/service.ts';
 import type { AuditStore } from '../audit/store.ts';
 import { buildReplay } from '../study/replay.ts';
 
-/** 任务跑在哪个 Runtime：正式账号用主运行时，游客用试用沙箱运行时（身份里带 trialId） */
+/** 任务跑在哪个 Runtime：正式账号用主运行时/自选工作区，游客用固定游客工作区运行时 */
 export type RuntimePicker = (identity: Identity | null) => Runtime;
 
 /**
@@ -109,7 +109,11 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
         orgName: scope.identity.orgName,
       },
       planApprovalRequired: body.planApprovalRequired === true,
-      maxSteps: typeof body.maxSteps === 'number' ? body.maxSteps : undefined,
+      // 执行模式白名单：auto/manual 收下，其余一律 semi（默认=计划先确认+L3 问）
+      execMode: body.execMode === 'auto' || body.execMode === 'manual' ? body.execMode : 'semi',
+      maxSteps: typeof body.maxSteps === 'number' && Number.isFinite(body.maxSteps)
+        ? Math.min(200, Math.max(1, Math.trunc(body.maxSteps)))
+        : undefined,
       multiAgent: typeof body.multiAgent === 'boolean' ? body.multiAgent : undefined,
       reasoningEffort: body.reasoningEffort === 'low' || body.reasoningEffort === 'high' ? body.reasoningEffort : 'medium',
       // 后台执行常开：任务提交即在服务端跑到终态，不提供"前台/后台"开关
@@ -125,7 +129,7 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
       outcome: 'ok',
       detail: {
         platform, intent: input.intent, kbBaseIds, sandbox, attachments: input.attachments ?? [],
-        multiAgent: input.multiAgent, background: true,
+        multiAgent: input.multiAgent, execMode: input.execMode ?? 'semi', background: true,
         ...(scope.identity.guest ? { trial: true, trialId: scope.identity.trialId } : {}),
       },
     });

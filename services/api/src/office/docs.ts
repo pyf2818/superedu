@@ -10,7 +10,7 @@ import { buildDocx, buildXlsx, readDocx, readXlsx } from '../../../../agent-runt
 const TEXT_EXT = new Set(['.md', '.markdown', '.txt', '.csv', '.tsv', '.json', '.html', '.htm']);
 /** 表格：CSV 当文本改，XLSX 解析成二维表 */
 const SHEET_EXT = new Set(['.csv', '.tsv', '.xlsx']);
-const NAME_RE = /^[\w\u4e00-\u9fa5.\-（）()]+\.(md|markdown|txt|csv|tsv|json|html|htm|xlsx|docx)$/i;
+const NAME_RE = /^[\w\u4e00-\u9fa5.\-（）() ]+\.(md|markdown|txt|csv|tsv|json|html|htm|xlsx|docx)$/i;
 
 export type DocKind = 'text' | 'sheet' | 'doc' | 'html';
 
@@ -138,7 +138,11 @@ export function describeDoc(root: string, rawName: string): DocView | null {
 
 export function saveDoc(root: string, input: DocSaveInput): DocSaveResult | { error: string } {
   const name = basename(input.name ?? '');
-  const abs = locate(root, name);
+  const abs = locate(root, name)
+    // 对话「送进创作台」会把正文存成新 Markdown：文本类允许新建（名字过 NAME_RE、只落受管目录）
+    ?? (isEditableName(name) && /^\.md$|^\.markdown$|^\.txt$|^\.html?$/i.test(extname(name))
+      ? join(root, 'artifacts', name)
+      : null);
   if (!abs) return { error: '找不到这个文件（只允许改 artifacts/ 与 uploads/ 下已有的文件）：' + name };
   const ext = extname(name).toLowerCase();
   const kind = kindOf(name);

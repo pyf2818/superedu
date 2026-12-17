@@ -155,6 +155,57 @@ ok(textRoundTrip.wire[1].reasoning_content === '纯文本轮也有一段思考',
 // 7. 所有经过序列化层的请求都满足配对不变量（跳过前两条裸请求）
 for (const wire of seen.slice(2)) ok(validateWire(wire) === '', '请求体满足配对不变量：' + wire.map((m) => m.role).join('→'));
 
+// 8. 取消回归（缺陷 4）：取消后不再发起第二次请求
+// 8a. 已取消的 signal：重试循环开头直接拦截，一次请求都不发
+// 8b. 首个请求 503 后退避期间取消：退避醒来必须查 signal，绝不发出第二次
+{
+  let requests = 0;
+  const cancelServer = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      requests += 1;
+      // 延迟 200ms 回 503，保证取消落在「400ms 退避窗口」内而不是请求飞行中
+      setTimeout(() => {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'overloaded' } }));
+      }, 200);
+    });
+  });
+  await new Promise((r) => cancelServer.listen(0, '127.0.0.1', r));
+  const cancelProvider = createOpenAiCompatProvider({
+    id: 'cancel-mock', label: '取消回归', baseUrl: 'http://127.0.0.1:' + cancelServer.address().port,
+    model: 'mock', capabilities: ['fast.chat'],
+  });
+  const collect = (signal) => (async () => {
+    let reason = '';
+    let message = '';
+    for await (const chunk of cancelProvider.stream({
+      capability: 'fast.chat',
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      signal,
+    })) {
+      if (chunk.type === 'done') { reason = chunk.reason; message = chunk.message ?? ''; }
+    }
+    return { reason, message };
+  })();
+
+  const preAborted = new AbortController();
+  preAborted.abort();
+  const early = await collect(preAborted.signal);
+  ok(early.reason === 'error' && /取消/.test(early.message), '已取消的 signal 如实回报取消，不发起任何请求');
+  ok(requests === 0, '取消发生在第一个请求之前：服务端 0 次请求（实际 ' + requests + ' 次）');
+
+  const midCtrl = new AbortController();
+  const consume = collect(midCtrl.signal);
+  // 退避窗口（400ms）内取消：r() 必须在超时回调里显式调用，主流程才能继续
+  await new Promise((r) => setTimeout(() => { midCtrl.abort(); r(); }, 350));
+  const mid = await consume;
+  ok(mid.reason === 'error' && /取消/.test(mid.message), '退避期间取消如实回报取消，不冒充「服务不可用」');
+  ok(requests === 1, '取消后不再发起第二次请求（服务端共 1 次，实际 ' + requests + ' 次）');
+  cancelServer.close();
+}
+
 server.close();
 if (fails.length) {
   console.error('✘ 失败 ' + fails.length + ' 项：\n' + fails.map((f) => '  - ' + f).join('\n'));

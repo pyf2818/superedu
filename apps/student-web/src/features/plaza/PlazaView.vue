@@ -1,9 +1,9 @@
 <!-- 用户广场：发布 / 点赞 / 评论 / 收藏 / 关注；筛选只作用于列表，不改动数据 -->
 <template>
-  <AppPage :title="'用户广场'" :subtitle="'提问、讨论与学习资料分享；只检索教师公开的内容'">
+  <AppPage :title="'用户广场'" :subtitle="'提问、讨论与学习资料分享；师生共用，老师与同学发的内容都在这里'">
     <div class="cols">
       <div class="main">
-        <PostComposer :busy="busy" @submit="publish" />
+        <PostComposer ref="composer" :busy="busy" @submit="publish" />
         <div class="filters">
           <input v-model="keyword" class="filters__input" placeholder="搜索标题或正文" @keyup.enter="reload" />
           <AppButton size="sm" variant="outline" @click="reload">搜索</AppButton>
@@ -19,6 +19,21 @@
           @submit="submitReport"
           @cancel="reportTarget = null"
         />
+        <PostDetailDialog
+          v-if="detailTarget"
+          :post="detailTarget"
+          :comments="commentsMap[detailTarget.id] ?? []"
+          :me="me"
+          :busy="busy"
+          @close="closeDetail"
+          @like="(id) => act('like', id)"
+          @favorite="(id) => act('favorite', id)"
+          @follow="follow"
+          @comment="(id, body) => comment(id, { body })"
+          @work="openWork"
+          @fork="forkWork"
+          @report="(p) => (reportTarget = { id: p.id, title: p.title })"
+        />
         <WorkPreview
           :open="Boolean(previewTarget)"
           :title="previewTarget ? previewTarget.title : ''"
@@ -32,9 +47,10 @@
         <p v-if="!posts.length" class="hint">没有匹配的内容。可以换个关键词，或清空筛选后再看。</p>
         <PostCard v-for="p in posts" :key="p.id" :post="p" :comments="commentsMap[p.id]" :busy="busy" :viewer-id="me.id"
           :loading-comments="loadingComments === p.id"
+          :comment-done="commentDone[p.id] ?? 0"
           @like="act('like', p.id)" @favorite="act('favorite', p.id)" @follow="follow(p.author.id)"
           @load-comments="loadComments(p.id)" @comment="(c) => comment(p.id, c)"
-          @preview="openPreview(p)" @fork="forkWork(p)"
+          @preview="openDetail(p)" @fork="forkWork(p)"
           @report="(id, title) => (reportTarget = { id, title })" />
       </div>
       <aside class="side">
@@ -56,6 +72,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { AppButton, AppCard, AppPage, PostCard, PostComposer, ReportDialog, WorkPreview } from '@superedu/ui';
+import PostDetailDialog from './PostDetailDialog.vue';
 import {
   addPlazaComment, createPlazaPost, fetchPlazaPost, fetchPlazaPosts, forkPlazaPost, plazaWorkPreviewUrl,
   reportPlazaContent, togglePlazaFavorite, togglePlazaFollow, togglePlazaLike,
@@ -66,6 +83,10 @@ const posts = ref<PlazaPost[]>([]);
 const tags = ref<string[]>([]);
 const me = ref<PlazaMe>({ id: '', name: '我', role: 'student', following: [], favorites: [] });
 const commentsMap = reactive<Record<string, PlazaComment[]>>({});
+/** 每篇帖子评论成功一次的计数：给 PostCard 的 comment-done 用，成功才收草稿 */
+const commentDone = reactive<Record<string, number>>({});
+/** 发布器：发布成功才 clear()，失败保留原文 */
+const composer = ref<{ markSent: (text: string) => void; clear: () => void } | null>(null);
 const busy = ref(false);
 const message = ref('');
 const keyword = ref('');
@@ -74,6 +95,8 @@ const onlyFavorites = ref(false);
 const onlyFollowing = ref(false);
 const reportTarget = ref<{ id: string; title: string } | null>(null);
 const previewTarget = ref<PlazaPost | null>(null);
+/** 文章详情（全文 + 评论）：与作品沙箱预览分开，纯文字帖也有地方读全文 */
+const detailTarget = ref<PlazaPost | null>(null);
 const forkNotice = ref('');
 const loadingComments = ref('');
 
@@ -84,7 +107,18 @@ const previewSubtitle = computed(() => {
   return target.author.name + ' · ' + Math.max(1, Math.round(target.work.bytes / 1024)) + 'KB · 沙箱运行';
 });
 
-function openPreview(post: PlazaPost): void {
+/** 打开全文：顺手把评论拉一次，面板里不用再等 */
+function openDetail(post: PlazaPost): void {
+  detailTarget.value = post;
+  if (!commentsMap[post.id]) void loadComments(post.id);
+}
+
+function closeDetail(): void {
+  detailTarget.value = null;
+}
+
+/** 作品沙箱预览：从详情里点进来，关掉预览回到详情而不是直接回列表 */
+function openWork(post: PlazaPost): void {
   forkNotice.value = '';
   previewTarget.value = post;
 }
@@ -144,10 +178,12 @@ async function reload(): Promise<void> {
   }
 }
 
-async function publish(payload: { title: string; body: string; tags: string[]; visibility: 'public' | 'course'; workHtml?: string }): Promise<void> {
+async function publish(payload: { title: string; body: string; tags: string[]; visibility: 'public' | 'course'; workHtml?: string; images?: string[] }): Promise<void> {
   busy.value = true;
   try {
     await createPlazaPost({ ...payload });
+    // 服务端确认落库才收走发布器表单；失败保留原文让用户重试
+    composer.value?.clear();
     message.value = payload.workHtml ? '已发布交互式作品' : '已发布';
     await reload();
   } catch (err) {
@@ -159,9 +195,15 @@ async function publish(payload: { title: string; body: string; tags: string[]; v
 
 async function act(kind: 'like' | 'favorite', id: string): Promise<void> {
   const call = kind === 'like' ? togglePlazaLike : togglePlazaFavorite;
-  const res = await call(id);
-  const idx = posts.value.findIndex((p) => p.id === id);
-  if (idx >= 0) posts.value[idx] = res.post;
+  try {
+    const res = await call(id);
+    const idx = posts.value.findIndex((p) => p.id === id);
+    if (idx >= 0) posts.value[idx] = res.post;
+    // 详情面板读的是自己那份对象：动作成功后同步，避免面板里的数字停在旧值
+    if (detailTarget.value?.id === id) detailTarget.value = res.post;
+  } catch (err) {
+    message.value = (kind === 'like' ? '点赞' : '收藏') + '失败：' + (err as Error).message;
+  }
 }
 
 async function follow(userId: string): Promise<void> {
@@ -169,9 +211,13 @@ async function follow(userId: string): Promise<void> {
     message.value = '不能关注自己';
     return;
   }
-  const res = await togglePlazaFollow(userId);
-  me.value = res.me;
-  message.value = me.value.following.includes(userId) ? '已关注' : '已取消关注';
+  try {
+    const res = await togglePlazaFollow(userId);
+    me.value = res.me;
+    message.value = me.value.following.includes(userId) ? '已关注' : '已取消关注';
+  } catch (err) {
+    message.value = '关注失败：' + (err as Error).message;
+  }
 }
 
 async function loadComments(id: string): Promise<void> {
@@ -191,11 +237,17 @@ async function comment(id: string, payload: { body: string; parentId?: string })
     message.value = '评论至少 2 个字';
     return;
   }
-  await addPlazaComment({ postId: id, body: payload.body.trim(), parentId: payload.parentId });
-  await loadComments(id);
-  const idx = posts.value.findIndex((p) => p.id === id);
-  if (idx >= 0) posts.value[idx] = { ...posts.value[idx]!, commentCount: (commentsMap[id] ?? []).length };
-  message.value = '已评论';
+  try {
+    await addPlazaComment({ postId: id, body: payload.body.trim(), parentId: payload.parentId });
+    await loadComments(id);
+    const idx = posts.value.findIndex((p) => p.id === id);
+    if (idx >= 0) posts.value[idx] = { ...posts.value[idx]!, commentCount: (commentsMap[id] ?? []).length };
+    // 评论成功才通知对应卡片收走草稿；失败保留原文让用户重试
+    commentDone[id] = (commentDone[id] ?? 0) + 1;
+    message.value = '已评论';
+  } catch (err) {
+    message.value = '评论失败：' + (err as Error).message;
+  }
 }
 
 function pickTag(tag: string): void {
@@ -225,7 +277,7 @@ onMounted(reload);
 .side { display: grid; gap: var(--space-3); align-content: start; }
 .filters { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .filters__input { flex: 1; min-width: 180px; padding: var(--space-2); border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); font-size: var(--font-size-sm); }
+  border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); font-size: var(--font-size-sm); }
 .tag { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--color-border);
   font-size: var(--font-size-xs); color: var(--color-text-secondary); cursor: pointer; }
 .tag--on { border-color: var(--color-primary); color: var(--color-primary); }

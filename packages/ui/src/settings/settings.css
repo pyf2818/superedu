@@ -1,7 +1,8 @@
 /* 设置窗口的公共样式：独立窗口的所有分区共用一套行 / 分组 / 开关 / 字段，避免各写一份 */
 .set {
   position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
-  height: 100vh; min-height: 0; background: var(--color-bg); color: var(--color-text-primary);
+  /* 设置页在工作台内以整页形式渲染，高度跟随工作区而不是整屏，避免出现双滚动条 */
+  height: 100%; min-height: 0; background: var(--color-bg); color: var(--color-text-primary);
 }
 
 /* 顶栏：这里不是工作台的一页，而是独立窗口的标题栏 */
@@ -21,8 +22,11 @@
 .set__search:focus { outline: none; border-color: var(--color-border-strong); }
 
 /* 主体：左侧分区导航 + 右侧内容；窄屏时导航折成横向标签 */
-.set__body { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 0; }
+.set__body { position: relative; display: grid; grid-template-columns: var(--set-nav-width, 232px) minmax(0, 1fr); min-height: 0; }
+/* 分区栏宽度把手：贴在导航栏右缘（放在 body 上，避免被 nav 的 overflow 裁掉） */
+.set__handle { position: absolute; top: 0; bottom: 0; left: calc(var(--set-nav-width, 232px) - 4px); z-index: 7; }
 .set__nav {
+  position: relative;
   display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) 10px;
   border-right: 1px solid var(--color-border); background: var(--color-sidebar); overflow: auto;
 }
@@ -113,6 +117,9 @@
 @media (max-width: 760px) {
   .set__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .set__nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--color-border); }
+  /* 横向标签形态没有可拖的宽度，把手隐藏，免得挡住标签 */
+  .set__nav .pane-handle { display: none; }
+  .set__handle { display: none !important; }
   /* 窄屏折成横向标签：每项不压缩、不换行，超出的横向滚动，别把 label 和 hint 叠在一起 */
   .set__navitem { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
   .set__navlabel { display: flex; white-space: nowrap; }

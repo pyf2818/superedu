@@ -12,8 +12,8 @@
  *  3. 留痕：工具结果与产物照旧进任务日志，产物带 ArtifactRef。
  */
 import type { AgentEvent, ArtifactRef, RiskLevel } from '../../../packages/sdk/src/index.ts';
-import { describeAction, type ApprovalGate } from '../policy/approval.ts';
-import { classify, needsHuman } from '../policy/levels.ts';
+import { describeAction, argsFingerprint, type ApprovalGate } from '../policy/approval.ts';
+import { classify, shouldAsk } from '../policy/levels.ts';
 import type { ModelRouter } from '../models/router.ts';
 import type { ToolRegistry } from '../tools/registry.ts';
 import { bridgePiLoop, scopeHint } from './pi-adapter.ts';
@@ -136,15 +136,17 @@ export async function runPiTask(deps: PiKernelDeps): Promise<PiKernelOutcome> {
         if (deps.isCancelled?.()) return refuse(name, '任务已取消，未执行：' + name);
         if (rejected.has(name)) return refuse(name, '该动作此前已被拒绝，不再重复执行：' + name);
         const level = classify(name, call.toolCall.arguments).level as RiskLevel;
-        if (!needsHuman(level)) return undefined;
-        if (gate.sessionApproved(taskId, name)) return undefined;
+        if (!shouldAsk(level, deps.input.execMode ?? 'semi')) return undefined;
+        // 会话级放行按（工具名 + 参数指纹）记账：同工具换参数要重新确认
+        const argsKey = argsFingerprint(call.toolCall.arguments);
+        if (gate.sessionApproved(taskId, name, argsKey)) return undefined;
         const { decision } = await gate.ask({
           taskId,
           level,
           action: describeAction(name, level, call.toolCall.arguments),
           preview: preview(call.toolCall.arguments),
         });
-        if (decision === 'approve_session') gate.rememberSession(taskId, name);
+        if (decision === 'approve_session') gate.rememberSession(taskId, name, argsKey);
         if (decision === 'reject' || decision === 'read_only') {
           return refuse(name, '用户' + (decision === 'reject' ? '拒绝' : '要求只读') + '：' + name);
         }
