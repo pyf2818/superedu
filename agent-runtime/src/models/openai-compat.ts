@@ -24,6 +24,16 @@ const BODY_TIMEOUT_MS = 300_000;
 const BODY_IDLE_TIMEOUT_MS = 60_000;
 const RETRY_STATUSES = new Set([429, 502, 503, 504]);
 
+/**
+ * 桌面打包版（SUPEREDU_DESKTOP=1）里，用户常照着本地模型服务的启动日志填 0.0.0.0。
+ * 那是服务端的「监听所有网卡」，不是可以连接的目标；作为客户端只能改走本机回环。
+ * 只在桌面版改写，且只认这两个字面量：云元数据等其它受限地址不在这里放开。
+ */
+export function requestBaseUrl(baseUrl: string, env: Record<string, string | undefined> = process.env): string {
+  if (env.SUPEREDU_DESKTOP !== '1') return baseUrl;
+  return baseUrl.replace(/^(https?:\/\/)(0\.0\.0\.0|\[::\])(?=[:/]|$)/i, '$1127.0.0.1');
+}
+
 /** 三段超时口径：响应头、响应体整体、响应体两次数据块之间的空闲 */
 interface StreamLimits {
   requestMs: number;
@@ -174,7 +184,16 @@ async function fetchWithRetry(
       release();
       if (!RETRY_STATUSES.has(res.status) || attempt === 2) {
         const tag = res.status === 429 ? 'rate_limit: ' : '';
-        return { error: tag + '模型服务返回 HTTP ' + res.status };
+        // 4xx（如 DeepSeek 校验工具名/字段）响应体给出具体拒绝原因，前端据此能看到「为什么 400」而不是一句干巴巴的 HTTP 400
+        let detail = '';
+        try {
+          const text = await res.text();
+          if (text) {
+            try { detail = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? text.slice(0, 300); }
+            catch { detail = text.slice(0, 300); }
+          }
+        } catch { /* 读取失败就只给状态码 */ }
+        return { error: tag + '模型服务返回 HTTP ' + res.status + (detail ? '：' + detail : '') };
       }
     } catch (err) {
       release();
@@ -195,10 +214,13 @@ export function createOpenAiCompatProvider(cfg: OpenAiCompatConfig): ModelProvid
     capabilities: cfg.capabilities,
     available: () => Boolean(cfg.baseUrl && cfg.model),
     async *stream(req: ModelRequest): AsyncIterable<ModelChunk> {
+      // DeepSeek 函数名只允许 [a-zA-Z0-9_-]，而我们用「namespace.name」命名（fs.read / kb.search）。
+      // 发送时把点号编码成下划线；接收时在 openai-stream 里按同一张表还原，保证与注册表点号名匹配。
+      const encodeToolName = (name: string): string => name.replace(/\./g, '_');
       const tools = req.tools.length
-        ? req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: JSON.parse(t.parameters) } }))
+        ? req.tools.map((t) => ({ type: 'function', function: { name: encodeToolName(t.name), description: t.description, parameters: JSON.parse(t.parameters) } }))
         : undefined;
-      const url = cfg.baseUrl.replace(/\/$/, '') + '/chat/completions';
+      const url = requestBaseUrl(cfg.baseUrl).replace(/\/$/, '') + '/chat/completions';
       const body: Record<string, unknown> = {
         model: cfg.model,
         stream: true,

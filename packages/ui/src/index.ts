@@ -10,3 +10,4 @@ export * from './chat/index.ts';
 export * from './agent/index.ts';
 export * from './plaza/index.ts';
 export * from './settings/index.ts';
+export * from './preview/index.ts';

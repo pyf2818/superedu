@@ -1,8 +1,9 @@
 /**
  * Agent 的「大脑」：灵魂设定、技能库、工作流库、记忆。
- * 全部落在浏览器本机（localStorage），按 agentId 分开存；没配过就用内置默认。
+ * 灵魂与记忆来自服务端；技能、工作流仍落在浏览器本机，按 agentId 分开存。
  */
 import { reactive, ref, watch } from 'vue';
+import { agentMinds, defaultAgentSoul, type AgentExperienceView, type MindPlatform } from '@superedu/sdk';
 
 export type MindAgentId = 'teaching' | 'office' | 'competition' | 'general' | 'student';
 
@@ -31,7 +32,10 @@ export interface AgentMemory {
 }
 
 export interface AgentSoul {
+  enabled: boolean;
   role: string;
+  scope: string;
+  abilities: string;
   style: string;
   boundary: string;
 }
@@ -41,8 +45,10 @@ export interface AgentMind {
   skills: AgentSkill[];
   workflows: AgentWorkflow[];
   memories: AgentMemory[];
+  experiences: AgentExperienceView[];
 }
 
+export const mindError = ref('');
 export const MIND_AGENT_NAMES: Record<MindAgentId, string> = {
   teaching: '教学 Agent',
   office: '办公 Agent',
@@ -53,12 +59,18 @@ export const MIND_AGENT_NAMES: Record<MindAgentId, string> = {
 
 const KEY = 'superedu:agent-mind:v1';
 
+/** 学生端 agentId 对应服务端的 study 平台，其余同名 */
+export function platformOf(agentId: MindAgentId): MindPlatform {
+  return (agentId === 'student' ? 'study' : agentId) as MindPlatform;
+}
+
+/** 灵魂出厂设定只有服务端那一份（sdk 里），前端不再抄一遍免得两边说法不一 */
 const SOULS: Record<MindAgentId, AgentSoul> = {
-  teaching: { role: '备课与课堂设计的教学搭档', style: '先给结论，再给可执行步骤；术语尽量换成课堂里的话', boundary: '不替学生写作业，不编造教材里没有的出处' },
-  office: { role: '行政事务与文档处理的办公搭档', style: '条目化、给模板、能直接复制就用', boundary: '对外发文只起草，不擅自发送' },
-  competition: { role: '赛程追踪与规程解读的竞赛搭档', style: '先说时间节点与证据来源，再说准备动作', boundary: '报名与缴费等对外动作必须人工确认' },
-  general: { role: '什么都能接的通用助手', style: '先澄清目标，再给最短可行路径', boundary: '不清楚的事情直说不清楚' },
-  student: { role: '陪你练习与复盘的助学搭档', style: '多提问少给答案，讲思路不直接报结果', boundary: '不提供考试作弊或代写' },
+  teaching: defaultAgentSoul('teaching'),
+  office: defaultAgentSoul('office'),
+  competition: defaultAgentSoul('competition'),
+  general: defaultAgentSoul('general'),
+  student: defaultAgentSoul('study'),
 };
 
 interface Seed { skills: AgentSkill[]; workflows: AgentWorkflow[] }
@@ -134,15 +146,44 @@ export function ensureMind(agentId: MindAgentId): AgentMind {
       skills: seed.skills.map((s) => ({ ...s })),
       workflows: seed.workflows.map((w) => ({ ...w, steps: [...w.steps] })),
       memories: [],
+  experiences: [],
     };
     persist();
   }
   return minds[agentId]!;
 }
 
-export function setSoul(agentId: MindAgentId, soul: AgentSoul): void {
-  ensureMind(agentId).soul = { ...soul };
-  persist();
+export async function setSoul(agentId: MindAgentId, soul: AgentSoul): Promise<void> {
+  const platform = platformOf(agentId);
+  try {
+    const { mind } = await agentMinds.saveSoul(platform, { ...soul });
+    const current = ensureMind(agentId);
+    Object.assign(current, { soul: mind.soul, memories: mind.memories, experiences: mind.experiences });
+    persist();
+    mindError.value = '';
+  } catch (err) {
+    mindError.value = err instanceof Error ? err.message : String(err);
+    throw err;
+  }
+}
+
+export async function loadMind(agentId: MindAgentId): Promise<void> {
+  const current = ensureMind(agentId);
+  const platform = platformOf(agentId);
+  try {
+    const { mind } = await agentMinds.get(platform);
+    Object.assign(current, { soul: mind.soul, memories: mind.memories, experiences: mind.experiences });
+    // 服务端工作区里 Agent 真实沉淀的技能/工作流：按名字去重并入，本地种子不删
+    for (const s of mind.skills) if (!current.skills.some((x) => x.name === s.name)) current.skills.push({ ...s, id: 'server:' + s.id });
+    for (const w of mind.workflows) if (!current.workflows.some((x) => x.name === w.name)) current.workflows.push({ ...w, id: 'server:' + w.id });
+    persist();
+    mindError.value = '';
+  } catch (err) { mindError.value = '档案服务不可用：' + (err instanceof Error ? err.message : String(err)); }
+}
+
+export async function forgetMemory(agentId: MindAgentId, id: string): Promise<void> {
+  await agentMinds.forget(platformOf(agentId), id);
+  await loadMind(agentId);
 }
 
 export function addSkill(agentId: MindAgentId, input: { name: string; desc: string; prompt: string }): AgentSkill {
@@ -171,22 +212,22 @@ export function removeWorkflow(agentId: MindAgentId, id: string): void {
   persist();
 }
 
-/** 沉淀一条记忆：同一标题只留最新一条，最多 60 条（越用越懂用户，但不能无限长） */
-export function addMemory(agentId: MindAgentId, input: { title: string; summary: string }): AgentMemory | null {
+/** 对话沉淀走服务端；拒绝生成一份不会进入模型上下文的浏览器记忆 */
+export async function addMemory(agentId: MindAgentId, input: { title: string; summary: string }): Promise<AgentMemory | null> {
   const title = input.title.trim();
-  if (!title) return null;
-  const mind = ensureMind(agentId);
-  mind.memories = mind.memories.filter((m) => m.title !== title);
-  const memory: AgentMemory = { id: 'm-' + Date.now() + '-' + ++seq, at: Date.now(), title, summary: input.summary.trim() };
-  mind.memories.unshift(memory);
-  if (mind.memories.length > 60) mind.memories.length = 60;
+  const summary = input.summary.trim();
+  if (!title || !summary) return null;
+  const { mind } = await agentMinds.remember(platformOf(agentId), { title, summary });
+  const current = ensureMind(agentId);
+  Object.assign(current, { memories: mind.memories, experiences: mind.experiences });
   persist();
-  return memory;
+  return mind.memories[0] ? { ...mind.memories[0] } : null;
 }
 
 export function openMind(agentId: MindAgentId): void {
   ensureMind(agentId);
   mindOpen.value = agentId;
+  void loadMind(agentId);
 }
 
 export function closeMind(): void {

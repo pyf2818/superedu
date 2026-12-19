@@ -5,6 +5,7 @@ import { detectIntent } from '../intent.ts';
 import type { Router } from '../http/router.ts';
 import type { Identity } from '../auth/service.ts';
 import { asString, asStringArray, readBody, sendJson, sseComment, sseHead, sseSend } from '../http/respond.ts';
+import { asMaterials } from './task-materials.ts';
 import { scopedOrReject } from '../http/identity.ts';
 import type { KnowledgeService } from '../kb/service.ts';
 import type { AuditStore } from '../audit/store.ts';
@@ -53,7 +54,9 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
       sendJson(res, 404, { error: 'not_found', message: '任务不存在' });
       return;
     }
-    const replay = buildReplay(runtime.workspaceRoot, taskId, runtime.log(taskId));
+    // 帧落在内核状态目录（stateRoot），不是用户工作区：绑定外部目录时 workspaceRoot 指错了地方，
+    // 结果就是「任务明明在跑、回放却说没帧」
+    const replay = buildReplay(runtime.stateRoot ?? runtime.workspaceRoot, taskId, runtime.log(taskId));
     sendJson(res, 200, { taskId, ...replay });
   });
 
@@ -115,11 +118,15 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
         ? Math.min(200, Math.max(1, Math.trunc(body.maxSteps)))
         : undefined,
       multiAgent: typeof body.multiAgent === 'boolean' ? body.multiAgent : undefined,
+      // 联网搜索：界面开关直传，服务端只认布尔，缺省关
+      webSearch: body.webSearch === true,
       reasoningEffort: body.reasoningEffort === 'low' || body.reasoningEffort === 'high' ? body.reasoningEffort : 'medium',
       // 后台执行常开：任务提交即在服务端跑到终态，不提供"前台/后台"开关
       background: true,
       // 表格类任务的文件来源由用户在前端选定，服务端只做存在性过滤，不让模型猜路径
-      attachments: asStringArray(body.attachments).filter((f) => /^[\w\u4e00-\u9fa5.-]+\.(csv|tsv)$/i.test(f)),
+      attachments: asStringArray(body.attachments).filter((f) => /^[A-Za-z0-9_\u4e00-\u9fa5.-]+\.(csv|tsv)$/i.test(f)),
+      // 用户关联的资料（知识库文件、资料库文件/文件夹）：正文随任务带进来，服务端按上限截断
+      materials: asMaterials(body.materials),
     };
     const { taskId } = runtime.submit(input);
     audit.record({
@@ -129,7 +136,9 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
       outcome: 'ok',
       detail: {
         platform, intent: input.intent, kbBaseIds, sandbox, attachments: input.attachments ?? [],
-        multiAgent: input.multiAgent, execMode: input.execMode ?? 'semi', background: true,
+        // 审计只记资料名与份数，不落正文
+        materials: (input.materials ?? []).map((m) => m.name),
+        multiAgent: input.multiAgent, execMode: input.execMode ?? 'semi', background: true, webSearch: input.webSearch === true,
         ...(scope.identity.guest ? { trial: true, trialId: scope.identity.trialId } : {}),
       },
     });
@@ -144,12 +153,15 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
   });
 
   router.get('/api/v1/tasks/:id', ({ res, params, identity }) => {
-    const snapshot: TaskSnapshot | undefined = ownTask(runtimeFor(identity), params.id ?? '', identity?.userId ?? '');
+    const runtime = runtimeFor(identity);
+    const taskId = params.id ?? '';
+    const snapshot: TaskSnapshot | undefined = ownTask(runtime, taskId, identity?.userId ?? '');
     if (!snapshot) {
       sendJson(res, 404, { error: 'not_found' });
       return;
     }
-    sendJson(res, 200, snapshot);
+    // 已产出的最后一帧序号：打开记录后追问从这里续流，不把上一轮的帧重放一遍
+    sendJson(res, 200, { ...snapshot, lastSeq: runtime.log(taskId).at(-1)?.seq ?? 0 });
   });
 
   router.get('/api/v1/tasks/:id/stream', ({ req, res, params, query, identity }) => {
@@ -169,18 +181,32 @@ export function registerTaskRoutes(router: Router, runtimeFor: RuntimePicker, kb
       unsubscribe: undefined as (() => void) | undefined,
       timer: undefined as ReturnType<typeof setInterval> | undefined,
     };
+    let queue: Array<{ seq: number; event: unknown }> = [];
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    const flush = (): void => {
+      if (flushTimer !== undefined) { clearTimeout(flushTimer); flushTimer = undefined; }
+      const chunk = queue;
+      queue = [];
+      for (const item of chunk) sseSend(res, item.seq, item.event);
+    };
     const close = (): void => {
       if (closed) return;
       closed = true;
+      flush();
       if (conn.timer) clearInterval(conn.timer);
       if (conn.unsubscribe) conn.unsubscribe();
       res.end();
     };
+    // 帧攒批 40ms 合并写出：token 流逐帧直写放大写调用；终帧立即刷出保完成时序
     conn.unsubscribe = runtime.subscribe(taskId, (frame) => {
-      sseSend(res, frame.seq, frame.event);
+      if (closed) return;
+      queue.push({ seq: frame.seq, event: frame.event });
       if (frame.event.type === 'task.completed' || frame.event.type === 'task.failed') {
+        flush();
         setTimeout(close, 60);
+        return;
       }
+      if (flushTimer === undefined) flushTimer = setTimeout(flush, 40);
     }, since);
     conn.timer = setInterval(() => { if (!closed) sseComment(res, 'ping'); }, 15000);
     req.on('close', () => {

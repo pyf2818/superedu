@@ -28,6 +28,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/artifacts', redirect: '/space/kb' },
   { path: '/practice', redirect: '/space/practice' },
   { path: '/tasks', name: 'tasks', component: () => import('../features/tasks/TasksView.vue') },
+  { path: '/schedule', name: 'schedule', component: () => import('../features/schedule/ScheduleView.vue') },
   { path: '/settings', name: 'settings', component: () => import('../features/settings/SettingsView.vue') },
   { path: '/:pathMatch(.*)*', name: 'fallback', component: () => import('../features/home/HomeView.vue') },
 ];

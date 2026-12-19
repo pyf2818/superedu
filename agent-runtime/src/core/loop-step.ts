@@ -11,8 +11,11 @@ import type { Capability, ModelMessage, ModelProvider, ModelToolCall } from '../
 import { AgentModelError } from '../models/errors.ts';
 import type { RuntimePlanStep, TaskInput, ToolContext } from './types.ts';
 import type { TeamAssignment } from './subagents.ts';
+import { evidenceOf } from './evidence.ts';
 
 const TURNS_PER_STEP = 5;
+/** 联网搜索开关放开的能力：都是只读检索，子智能体同样可用 */
+const WEB_SEARCH_TOOLS = ['WebSearch', 'WebFetch'];
 
 export function capabilityFor(kind: string): Capability {
   if (kind === 'render') return 'code.generation';
@@ -57,16 +60,17 @@ export async function runStepTurns(args: StepRunArgs): Promise<{ tokens: number;
   let tokens = 0;
 
   for (let turn = 0; turn < TURNS_PER_STEP; turn += 1) {
-    const coreList = tools.coreSpecs(input.platform as Platform, toolCtx.unlockedTools);
+    const opened = input.webSearch ? WEB_SEARCH_TOOLS : [];
+    const coreList = tools.coreSpecs(input.platform as Platform, toolCtx.unlockedTools, opened);
     const briefs = coreList
-      .filter((t) => !member || member.tools.includes(t.name) || t.name === 'ToolSearch')
+      .filter((t) => !member || member.tools.includes(t.name) || t.name === 'ToolSearch' || opened.includes(t.name))
       .map((t) => ({ name: t.name, description: t.description, parameters: schemaOf(t) }));
 
     const ctx = buildContext({
       input,
       step,
       memory,
-      citations: toolCtx.lastCitations ?? [],
+      citations: evidenceOf(toolCtx),
       history,
       maxTokens: 24_000,
       subagentRole: member ? member.agentName + '（' + member.role + '）' : undefined,
@@ -107,7 +111,7 @@ export async function runStepTurns(args: StepRunArgs): Promise<{ tokens: number;
     if (calls.length) {
       history.push({ role: 'assistant', content: text.trim(), toolCalls: calls, ...(thought ? { reasoning: thought } : {}) });
       for (const call of calls) {
-        await runToolCall(call, { taskId, tools, gate, emit, toolCtx, artifacts, produced, history, stepArtifacts, blocked, member, breaker });
+        await runToolCall(call, { taskId, tools, gate, emit, toolCtx, artifacts, produced, history, stepArtifacts, blocked, member, breaker, opened });
       }
     } else {
       if (text.trim() || thought) {

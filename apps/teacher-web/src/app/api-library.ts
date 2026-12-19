@@ -42,12 +42,15 @@ export interface LibraryQuery {
   scope?: LibraryScope;
   q?: string;
   type?: string;
+  /** 返回条数上限（后端夹在 1..500）；不传时「最近」只给 40 条 */
+  limit?: number;
 }
 
 export function fetchLibrary(input: LibraryQuery = {}): Promise<LibraryView> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(input)) {
     if (typeof value === 'string' && value) params.set(key, value);
+    if (typeof value === 'number' && value > 0) params.set(key, String(value));
   }
   const qs = params.toString();
   return api.get('/library' + (qs ? '?' + qs : ''));

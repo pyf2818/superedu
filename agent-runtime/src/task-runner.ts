@@ -18,6 +18,7 @@ import { applyPlanEvent } from './core/snapshot-view.ts';
 import type { TaskSnapshot } from './runtime-api.ts';
 import { createStore } from './memory/store.ts';
 import { createMemoryHub } from './memory/kernel.ts';
+import { loadExperts } from './memory/experts.ts';
 
 export interface TaskRunnerDeps {
   router: ModelRouter;
@@ -79,6 +80,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
       router,
       sandbox,
       memory,
+      experts: expertsFor(input),
       isCancelled: () => cancelled.has(taskId),
       onStatus: (status, artifacts) => {
         if (!snapshot) return;
@@ -92,6 +94,11 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
 
   function sandboxFor(mode: SandboxMode): Sandbox {
     return createSandbox(workspaceRoot, mode, stateRoot);
+  }
+
+  /** 用户自定义专家：按提交人读取（小文件直读，保存后立刻生效） */
+  function expertsFor(input: TaskInput): ReturnType<typeof loadExperts> {
+    return loadExperts(stateRoot, input.user?.id ?? 'guest');
   }
 
   function submit(input: TaskInput): { taskId: string } {
@@ -138,7 +145,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
     });
     void keepFrames; // 订阅常驻：任务结束后不解除，回放/审计要用
     // 记忆注入：项目记忆（文件事实） + 该用户长期记忆命中 + 同类任务经验；每次任务现算，不缓存陈旧提示
-    const memory = memoryHub.compose(input.user.id, input.prompt, stateRoot);
+    const memory = memoryHub.compose(input.user.id, input.prompt, stateRoot, input.platform);
     void runTask(depsFor(taskId, input, sandboxFor(input.sandbox), memory), runs)
       .then((outcome) => {
         snapshot.summary = outcome.summary;
@@ -175,7 +182,7 @@ export function createTaskRunner(deps: TaskRunnerDeps): TaskRunner {
     const text = prompt.trim();
     if (!text) return { ok: false, error: 'empty_prompt' };
     // 记忆按本轮追问重算：项目事实变了就该重新注入，不缓存陈旧提示
-    const memory = memoryHub.compose(state.input.user.id, text, stateRoot);
+    const memory = memoryHub.compose(state.input.user.id, text, stateRoot, state.input.platform);
     void continueTask(depsFor(taskId, state.input, state.sandbox, memory), runs, text)
       .then((outcome) => {
         snapshot.summary = outcome.summary;

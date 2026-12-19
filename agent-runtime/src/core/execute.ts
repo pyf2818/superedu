@@ -12,6 +12,7 @@ import { AgentModelError } from '../models/errors.ts';
 import { assignmentOf, teamView } from './subagents.ts';
 import type { LoopDeps, LoopOutcome } from './loop.ts';
 import type { TaskInput } from './types.ts';
+import { collectEvidence } from './evidence.ts';
 
 /** 检查点快照：一次落盘要带上恢复所需的全部信息（产物、已产出文件、对话历史） */
 export function checkpointOf(taskId: string, input: TaskInput, state: RunState, status: string): Checkpoint {
@@ -39,6 +40,8 @@ export async function executeSteps(deps: LoopDeps, state: RunState): Promise<Loo
     return { status: 'failed', artifacts, summary: err.hint ? err.message + '｜' + err.hint : err.message, revisions: [] };
   };
   const total = steps.length;
+  // 开局按原话在已选知识库里自动取证：模型不用等「想起来」调 kb.search，界面也先亮出依据
+  await collectEvidence(state.input, toolCtx, emit);
 
   for (let i = state.cursor; i < total; i += 1) {
     if (deps.isCancelled()) {

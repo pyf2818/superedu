@@ -77,11 +77,13 @@ function onLogout(): void { panelOpen.value = false; emit('logout'); }
 function onSwitchAccount(): void { panelOpen.value = false; emit('switch-account'); }
 function onOpenSettings(section: string): void { panelOpen.value = false; emit('open-settings', section); }
 
-/** 点面板外的任何地方、或按 Esc，都收回面板：不让人以为它是个页面 */
+/** 点面板外的任何地方、或按 Esc，都收回面板：不让人以为它是个页面。
+ *  面板是 Teleport 到 body 的，判定必须把 .up 自己算作「内部」，否则 mousedown 捕获阶段就把它卸了，
+ *  后面的 click 落空——表现就是面板里每一项都点不动。 */
 function onDocPointer(ev: MouseEvent): void {
   if (!panelOpen.value) return;
   const target = ev.target as HTMLElement | null;
-  if (target && target.closest('.side__foot')) return;
+  if (target && target.closest('.side__foot, .up')) return;
   panelOpen.value = false;
 }
 function onDocKey(ev: KeyboardEvent): void {

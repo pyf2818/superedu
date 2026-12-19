@@ -9,11 +9,13 @@ interface Deps {
 }
 
 export function studentExtras({ state, reset, subscribe, beginTurn }: Deps) {
-  /** 挂上已经在服务端跑起来的任务（先建任务再订阅，按 seq 重放不漏事件） */
-  function attach(taskId: string, model?: string): void {
+  /** 挂上已经在服务端跑起来的任务（先建任务再订阅，按 seq 重放不漏事件）。
+   *  reset 会清空对话 id，这里在清空后把新的对话 id 一起挂上，问句与答句才落进同一段记录。 */
+  function attach(taskId: string, model?: string, conversationId?: string): void {
     reset();
     state.taskId = taskId;
     state.model = model ?? '';
+    state.conversationId = conversationId ?? '';
     state.status = 'running';
     subscribe(taskId);
   }

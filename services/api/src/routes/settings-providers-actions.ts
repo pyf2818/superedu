@@ -7,7 +7,7 @@ import { loadPrefs, readSecrets, savePrefs, viewerOf, writeSecrets } from './set
 import { writeSavedMainProfile } from '../model-profile.ts';
 import {
   pickProviderOf, probeProvider, providerKeyOf, providerSecretKey, providerView, pullModels,
-  readProviders, writeProviders,
+  readProviders, requestBase, writeProviders,
   type ProviderRecord,
 } from './settings-providers-store.ts';
 
@@ -65,7 +65,7 @@ export function registerProviderActionRoutes(router: Router, workspaceRoot: stri
     key: string,
   ): Promise<{ model: string; ok: boolean; latencyMs: number; message: string }> {
     const started = Date.now();
-    const base = record.baseUrl.replace(/\/+$/, '');
+    const base = requestBase(record.baseUrl.replace(/\/+$/, ''));
     try {
       const res = await fetch(base + '/chat/completions', {
         method: 'POST',

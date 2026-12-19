@@ -74,7 +74,7 @@ async function submit(): Promise<void> {
     const res = await createProvider({
       name: form.value.name.trim(),
       baseUrl: form.value.baseUrl.trim(),
-      apiKey: form.value.apiKey.trim() || undefined,
+      apiKey: form.value.apiKey || undefined,
       kind: form.value.kind,
     });
     emit('created', { item: res.item, pullError: res.pullError });

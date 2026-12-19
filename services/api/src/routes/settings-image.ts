@@ -12,6 +12,7 @@ import {
 } from './settings-prefs.ts';
 import { appendVersion } from './settings-history.ts';
 import { checkProbeUrl } from './settings-url-guard.ts';
+import { requestBase } from './settings-providers-store.ts';
 
 export interface ImageProbeInput {
   provider: ImageModelPref['provider'];
@@ -32,11 +33,12 @@ export async function probeImageModel(input: ImageProbeInput): Promise<ModelTest
     : input.provider === 'sd-webui'
       ? '/sdapi/v1/options'
       : '/models';
-  const blocked = await checkProbeUrl(base + path);
+  const blocked = await checkProbeUrl(base + path, { desktop: process.env.SUPEREDU_DESKTOP === '1' });
   if (blocked) return { status: 'failed', detail: blocked };
+  const target = requestBase(base + path);
   const started = Date.now();
   try {
-    const res = await fetch(base + path, {
+    const res = await fetch(target, {
       method: 'GET',
       redirect: 'manual',
       headers: input.key ? { authorization: 'Bearer ' + input.key } : {},
@@ -89,13 +91,9 @@ export function registerImageSettingsRoutes(
       return;
     }
 
-    const key = asString(body.apiKey).trim();
-    if (key.length < 8) {
-      sendJson(res, 400, { error: 'bad_key', message: '生图密钥长度不足 8 位，请检查是否复制完整' });
-      return;
-    }
-    if (/\s/.test(key)) {
-      sendJson(res, 400, { error: 'bad_key', message: '密钥中不应包含空格或换行' });
+    const key = asString(body.apiKey);
+    if (!key) {
+      sendJson(res, 400, { error: 'bad_key', message: '生图密钥不能为空' });
       return;
     }
     secrets[storageKey] = key;

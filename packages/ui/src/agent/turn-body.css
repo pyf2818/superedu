@@ -1,0 +1,27 @@
+/*
+ * 正文区块外壳：Markdown 排版在 markdown-body.css（:deep 作用到 v-html 子节点），
+ * 这里只负责外壳布局——流式光标、跑完后的动作条与 tokens 徽标。
+ */
+.turn__body { min-width: 0; }
+.caret {
+  display: inline-block; width: 2px; height: 15px; margin-left: 2px;
+  background: var(--color-text-secondary); vertical-align: -2px;
+  animation: blink 1.05s steps(2) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+.turn__acts { display: flex; align-items: center; gap: 4px; margin-top: 12px; }
+.act {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: var(--radius-full);
+  border: 1px solid transparent; background: transparent; color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs); cursor: pointer; transition: color 120ms ease, background 120ms ease;
+}
+.act:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
+.acts__tokens {
+  margin-left: 10px; padding: 3px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-full);
+  color: var(--color-text-tertiary); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+@media (max-width: 680px) {
+  .act span { display: none; }
+  .acts__tokens { margin-left: auto; }
+}

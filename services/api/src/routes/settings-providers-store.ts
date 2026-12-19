@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ModelPref } from '../../../../packages/sdk/src/index.ts';
+import { requestBaseUrl } from '../../../../agent-runtime/src/models/openai-compat.ts';
 import { mask, prefsDir, readSecrets } from './settings-prefs.ts';
 import { probeModel } from './settings-probe.ts';
 import { checkProbeUrl } from './settings-url-guard.ts';
@@ -131,6 +132,11 @@ export function normalizeBase(raw: string): string {
   return (isLocal ? 'http://' : 'https://') + trimmed;
 }
 
+/** 0.0.0.0 是监听地址而非目标：桌面本机模型改走回环。实现只有运行时那一份，拉取/探针/推理口径一致 */
+export function requestBase(baseUrl: string): string {
+  return requestBaseUrl(baseUrl);
+}
+
 interface RawModel {
   id?: string;
   name?: string;
@@ -152,10 +158,11 @@ function toModel(item: unknown): ProviderModel | null {
 }
 
 async function attemptPull(url: string, headers: Record<string, string>, signal: AbortSignal): Promise<PullResult> {
-  const blocked = await checkProbeUrl(url);
+  const blocked = await checkProbeUrl(url, { desktop: process.env.SUPEREDU_DESKTOP === '1' });
   if (blocked) return { ok: false, message: blocked, latencyMs: 0 };
+  const target = process.env.SUPEREDU_DESKTOP === '1' ? requestBase(url) : url;
   const t0 = Date.now();
-  const res = await fetch(url, { headers, signal, redirect: 'manual' });
+  const res = await fetch(target, { headers, signal, redirect: 'manual' });
   if (res.status >= 300 && res.status < 400) {
     return { ok: false, message: '接口不允许重定向（HTTP ' + res.status + '）', latencyMs: Date.now() - t0 };
   }
@@ -202,8 +209,8 @@ async function reachabilityStatus(record: ProviderRecord, key: string): Promise<
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PULL_TIMEOUT_MS);
-  const target = record.baseUrl + '/models';
-  const blocked = await checkProbeUrl(target);
+  const target = requestBase(record.baseUrl) + '/models';
+  const blocked = await checkProbeUrl(target, { desktop: process.env.SUPEREDU_DESKTOP === '1' });
   if (blocked) {
     clearTimeout(timer);
     return { state: 'failed', detail: blocked, at: new Date().toISOString() };

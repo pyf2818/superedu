@@ -19,6 +19,8 @@ export interface MemorySystem {
   short: ShortMemory;
   remember(input: { text: string; kind?: MemoryKind; key?: string; tags?: string[]; source?: string }): MemoryRecord;
   search(query: string, limit?: number): MemoryRecord[];
+  /** 管理视图读全量；模型注入仍按 query 检索，避免全部记忆挤占上下文 */
+  all(): MemoryRecord[];
   forget(idOrKey: string): boolean;
   /** 任务结束调用：记教训并重算建议，返回本次沉淀的建议 */
   reflect(outcome: TaskOutcomeMemory): { signature: string; advice: AdviceRecord[] };
@@ -87,6 +89,7 @@ export function createMemorySystem(options: MemorySystemOptions): MemorySystem {
       return record;
     },
     search: (query, limit) => long.search(query, limit),
+    all: long.all,
     forget: (idOrKey) => long.forget(idOrKey),
     reflect(outcome) {
       const lesson = experience.record(outcome);

@@ -24,7 +24,7 @@ import { applyProfile, selectCoreTools } from './profiles.ts';
 export interface ToolRegistry {
   specs(platform?: string): ToolSpec[];
   /** 核心收敛工具集：供主循环注入模型，支持通过 ToolSearch 动态解锁延迟工具 */
-  coreSpecs(platform?: string, unlocked?: Set<string>): ToolSpec[];
+  coreSpecs(platform?: string, unlocked?: Set<string>, extra?: string[]): ToolSpec[];
   get(name: string): ToolSpec | undefined;
   run(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>;
   promptDescriptor(platform?: string): string;
@@ -66,7 +66,7 @@ export function createToolRegistry(extra: ToolSpec[] = [], protocolDeps?: Protoc
   const byName = new Map(all.map((t) => [t.name, t]));
   return {
     specs: (platform) => applyProfile(all, platform),
-    coreSpecs: (platform, unlocked) => selectCoreTools(all, platform, unlocked),
+    coreSpecs: (platform, unlocked, extra) => selectCoreTools(all, platform, unlocked, extra),
     get: (name) => byName.get(name),
     async run(name, args, ctx) {
       const tool = byName.get(name);

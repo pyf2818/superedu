@@ -59,10 +59,15 @@
           edge="left"
           label="调整资料预览宽度"
         />
-        <header class="pv__head">
-          <strong class="pv__title">{{ preview.title }}</strong>
-          <button type="button" class="pv__x" title="关闭" @click="preview = null">×</button>
-        </header>
+        <PreviewHead
+          :title="preview.title"
+          :file-name="preview.fileName"
+          :size="preview.size"
+          :badge="preview.mime"
+          :tone="isMarkdown ? 'primary' : 'neutral'"
+          closable
+          @close="preview = null"
+        />
         <p v-if="previewLoading" class="pv__tip">正在读取全文…</p>
         <p v-else-if="previewNote" class="pv__tip">{{ previewNote }}</p>
         <div v-else-if="isMarkdown" class="pv__md"><MarkdownBody :text="preview.text" /></div>
@@ -75,7 +80,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import type { Citation } from '@superedu/sdk';
-import { AppButton, AppCard, AppPage, AppTag, PaneResizeHandle, MarkdownBody } from '@superedu/ui';
+import { AppButton, AppCard, AppPage, AppTag, PaneResizeHandle, MarkdownBody, PreviewHead } from '@superedu/ui';
 import { fetchKbBases, fetchKbDoc, fetchKbDocs, removeKbDoc, searchKb, uploadMaterial, type KbDoc, type KbStats } from '../../app/api-client.ts';
 import MaterialForm from './components/MaterialForm.vue';
 
@@ -90,20 +95,20 @@ const probeQuery = ref('');
 const probeHits = ref<Citation[]>([]);
 const probeMessage = ref('检索结果会显示在这里。');
 
-const preview = ref<{ title: string; text: string } | null>(null);
+const preview = ref<{ title: string; text: string; fileName: string; size: number; mime: string } | null>(null);
 const isMarkdown = computed(() => /\.(md|markdown)$/i.test(preview.value?.title ?? ''));
 const panelPx = ref(560);
 const previewLoading = ref(false);
 const previewNote = ref('');
 
 async function openDoc(doc: KbDoc): Promise<void> {
-  preview.value = { title: doc.title, text: '' };
+  preview.value = { title: doc.title, text: '', fileName: doc.title, size: doc.size, mime: doc.mime };
   previewNote.value = '';
   previewLoading.value = true;
   try {
     const res = await fetchKbDoc(doc.id);
     if (preview.value?.title !== doc.title) return;
-    preview.value = { title: res.doc.title, text: res.doc.text || '' };
+    preview.value = { title: res.doc.title, text: res.doc.text || '', fileName: res.doc.title, size: res.doc.size, mime: res.doc.mime };
     if (!res.doc.text) previewNote.value = '这份资料没有可显示的文本内容。';
   } catch (err) {
     previewNote.value = '读取失败：' + (err as Error).message;
@@ -190,9 +195,6 @@ onMounted(refresh);
 .pv__mask { position: absolute; inset: 0; background: var(--color-mask); }
 .pv__panel { position: absolute; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--color-bg-elevated); border-left: 1px solid var(--color-border); box-shadow: var(--shadow-pop); }
 .pv__handle { z-index: 3; }
-.pv__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.pv__title { font-size: var(--font-size-sm); }
-.pv__x { padding: 0 6px; font-size: 18px; line-height: 1; color: var(--color-text-tertiary); background: transparent; border: 0; cursor: pointer; }
 .pv__tip { margin: 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 .pv__text { flex: 1 1 auto; margin: 0; padding: 10px 12px; overflow: auto; font-size: 12px; line-height: 1.75; white-space: pre-wrap; word-break: break-word; color: var(--color-text-secondary); background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
 .pv__md { padding: 4px 2px; font-size: var(--font-size-sm); line-height: 1.8; color: var(--color-text-primary); }

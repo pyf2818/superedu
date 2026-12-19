@@ -14,6 +14,20 @@ export function bindKnowledgeSource(next: KnowledgeSource): void {
   source = next;
 }
 
+/** 供内核开局自动取证使用：没绑定知识库或检索失败都返回空数组，不影响任务 */
+export async function searchKnowledge(
+  query: string,
+  baseIds: string[],
+  topK = 5,
+): Promise<Citation[]> {
+  if (!baseIds.length || !query.trim()) return [];
+  try {
+    return await source.search(query, { baseIds, topK });
+  } catch {
+    return [];
+  }
+}
+
 export const kbTools: ToolSpec[] = [
   {
     name: 'kb.search',

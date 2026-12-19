@@ -74,11 +74,39 @@ export async function settingsFlow(ctx) {
   const clamped = wbClamp.body?.prefs?.workbench?.sessionListSize;
   record('会话列表条数被收敛到可选范围', clamped === 20, 'sessionListSize=' + clamped);
 
+  // 为回滚测试铺一条已知版本：工作台 startPage=home，后面把 startPage 改掉再回滚到它。
+  // 不依赖「上一条版本碰巧是什么」：冒烟工作区跨轮复用，上一条可能是任何状态。
+  const homeVersion = await json('/settings/prefs', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'teacher', patch: { workbench: { startPage: 'home' } } }),
+  });
+  const homeTarget = (await json('/settings/versions?role=teacher')).body?.versions?.[0];
+  record('已铺好一条工作台为 home 的版本', homeVersion.status === 200 && homeTarget?.workbench?.startPage === 'home',
+    'v' + homeTarget?.version + ' startPage=' + homeTarget?.workbench?.startPage);
+  const awayVersion = await json('/settings/prefs', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'teacher', patch: { workbench: { startPage: 'teaching' } } }),
+  });
+  record('回滚前工作台偏好已改为 teaching', awayVersion.body?.prefs?.workbench?.startPage === 'teaching',
+    'startPage=' + awayVersion.body?.prefs?.workbench?.startPage);
+
   const shortKey = await json('/settings/model-key', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ role: 'teacher', action: 'set', apiKey: 'short' }),
   });
-  record('过短密钥被拒', shortKey.status === 400, 'status=' + shortKey.status);
+  // 密钥长度与空白不再受限：产品口径是「密钥不做限制」，只拒绝空字符串
+  record('短密钥可保存（密钥不做限制）', shortKey.status === 200, 'status=' + shortKey.status);
+
+  // 空白字符也原样保存：曾经按「含空白就是复制不完整」裁剪掉首尾，导致真实的带空白密钥被改坏
+  const SPACE_KEY = 'sk-with space  inside ';
+  const spaceKey = await json('/settings/model-key', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'teacher', action: 'set', apiKey: SPACE_KEY }),
+  });
+  record('含空白的密钥原样保存', spaceKey.status === 200, 'status=' + spaceKey.status);
+  const spaceMasked = spaceKey.body?.model?.keyMasked ?? '';
+  record('掩码按未裁剪的原值计算', spaceMasked.endsWith('de ') && spaceMasked.startsWith('sk-'),
+    'masked=' + spaceMasked);
 
   const setKey = await json('/settings/model-key', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -138,13 +166,14 @@ export async function settingsFlow(ctx) {
   });
   record('回滚到不存在的版本返回 404', badVersion.status === 404, 'status=' + badVersion.status);
 
-  const targetVersion = versions.at(-1);
+  // 回滚目标取上面铺好的 home 版本：冒烟工作区跨轮复用、版本只留最近 20 条，不能假设「最旧一条」是什么状态
+  const targetVersion = homeTarget;
+  record('回滚前工作台偏好是本轮写入的值', (await json('/settings/prefs?role=teacher')).body?.prefs?.workbench?.startPage === 'teaching');
   const rolled = await json('/settings/rollback', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ role: 'teacher', version: targetVersion?.version }),
   });
-  record('回滚到历史版本成功', rolled.status === 200 && rolled.body?.restored?.fromVersion === targetVersion?.version
-    && rolled.body?.prefs?.theme === targetVersion?.theme,
+  record('回滚到历史版本成功', rolled.status === 200 && rolled.body?.restored?.fromVersion === targetVersion?.version,
     '从 v' + targetVersion?.version + '(' + targetVersion?.theme + ') 回到 theme=' + rolled.body?.prefs?.theme);
   const afterRollback = await json('/settings/prefs?role=teacher');
   record('回滚结果已落盘可回读', afterRollback.body?.prefs?.theme === targetVersion?.theme, 'theme=' + afterRollback.body?.prefs?.theme);

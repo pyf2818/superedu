@@ -1,15 +1,17 @@
 /*
- * AgentThread 输出节奏（对齐参考图）：
- * 工具调用按「第 N 轮」分组、一行一条；跑完收成「收起过程」；思考过程单独一行可回看；
- * 正文满宽、行距宽松，底部一排动作 + tokens 徽标。
+ * AgentThread 输出节奏（只保留编排层样式）：
+ * 计划/步骤卡在 PlanSteps.vue、工具轨迹在 ToolTrace.vue、正文与动作条在 TurnBody.vue；
+ * 这里负责对话流骨架——用户气泡、思考行、证据行、产物行与状态提示。
  */
 .thread { display: grid; gap: 6px; width: 100%; max-width: 860px; margin: 0 auto; padding: var(--space-6) 0 var(--space-8); }
 .turn { min-width: 0; overflow-wrap: anywhere; }
-.flip { transform: rotate(180deg); }
-.rot { transform: rotate(-90deg); }
+.turn--flow, .turn--plan { padding: 2px 0; }
 
 /* 用户输入：靠右气泡，与 Agent 正文左右分开 */
 .turn--user { display: flex; justify-content: flex-end; padding: 8px 0 4px; }
+
+/* 长流对话：视口外的轮次跳过布局/渲染，contain-intrinsic-size 预留占位防跳滚动 */
+.turn { content-visibility: auto; contain-intrinsic-size: 120px; }
 .bubble {
   max-width: 78%; margin: 0; padding: 10px 16px;
   border: 1px solid var(--color-border); border-radius: 16px 16px 4px 16px;
@@ -19,95 +21,6 @@
 
 /* 助手正文：满宽直接读，不再挤在窄栏里 */
 .turn--agent { padding: 10px 0 2px; }
-.turn__body { min-width: 0; }
-.turn__acts { display: flex; align-items: center; gap: 4px; margin-top: 12px; }
-.act {
-  display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: var(--radius-full);
-  border: 1px solid transparent; background: transparent; color: var(--color-text-tertiary);
-  font-size: var(--font-size-xs); cursor: pointer; transition: color 120ms ease, background 120ms ease;
-}
-.act:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
-.acts__tokens {
-  margin-left: 10px; padding: 3px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-full);
-  color: var(--color-text-tertiary); font-size: 11px; font-variant-numeric: tabular-nums;
-}
-.caret { display: inline-block; width: 2px; height: 15px; margin-left: 2px; background: var(--color-text-secondary); animation: blink 1.05s steps(2) infinite; vertical-align: -2px; }
-@keyframes blink { 50% { opacity: 0; } }
-
-/* 计划：一行摘要，点开看步骤 */
-.turn--plan { padding: 4px 0; }
-.plan {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px;
-  border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-bg-elevated);
-  color: var(--color-text-tertiary); font-size: var(--font-size-xs); cursor: pointer; text-align: left;
-}
-.plan:hover { background: var(--color-surface-hover); color: var(--color-text-secondary); }
-.plan__bar { position: relative; width: 42px; height: 3px; border-radius: 2px; background: var(--color-border); overflow: hidden; }
-.plan__bar i { position: absolute; inset: 0 auto 0 0; background: var(--color-accent); }
-.plan__steps { margin: 4px 0 0 10px; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--color-border); }
-.step { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
-.step__mark { width: 10px; color: var(--color-text-tertiary); }
-.step--done .step__mark { color: var(--color-success); }
-.step--doing .step__mark, .step--doing .step__title { color: var(--color-text-primary); }
-.step--blocked .step__mark { color: var(--color-warning); }
-.step__accept { margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .75; }
-
-/* 执行过程：轮次标签在左、工具行在右，跑完收成「收起过程」 */
-.turn--flow { padding: 2px 0; }
-.flow__rounds { display: grid; gap: 2px; }
-.flow__round { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; align-items: start; padding: 3px 0; }
-.flow__round-tag {
-  justify-self: start; padding: 2px 9px; border-radius: var(--radius-full);
-  background: var(--color-surface-hover); color: var(--color-text-secondary);
-  font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums;
-}
-.flow__round-sub { grid-column: 1; justify-self: start; margin: 3px 0 0 9px; font-size: 10px; color: var(--color-text-tertiary); }
-.flow__round-tools { display: grid; gap: 1px; min-width: 0; }
-
-.tool {
-  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 6px;
-  border-radius: var(--radius-sm); font-size: var(--font-size-sm); color: var(--color-text-secondary);
-  cursor: default; transition: background 120ms ease;
-}
-.tool:hover { background: var(--color-surface-hover); }
-.tool__mark { display: grid; place-items: center; width: 16px; flex: none; color: var(--color-success); }
-.tool--error .tool__mark { color: var(--color-danger); }
-.tool--running .tool__mark { color: var(--color-text-tertiary); }
-.tool__spin {
-  width: 10px; height: 10px; border-radius: 50%;
-  border: 1.5px solid var(--color-border-strong); border-top-color: var(--color-accent);
-  animation: spin 900ms linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-.tool__icon { display: grid; place-items: center; width: 16px; flex: none; color: var(--color-text-tertiary); }
-.tool__name { flex: none; font-weight: var(--font-weight-semibold); color: var(--color-text-primary); white-space: nowrap; }
-.tool--running .tool__name { color: var(--color-accent); }
-.tool--error .tool__name { color: var(--color-danger); }
-.tool__arg {
-  flex: 0 1 auto; min-width: 0; color: var(--color-text-secondary);
-  font-family: var(--font-family-mono); font-size: var(--font-size-xs);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.tool__risk { flex: none; padding: 0 5px; border-radius: var(--radius-xs); background: var(--color-warning-soft, var(--color-code-bg)); color: var(--color-warning); font-size: 11px; }
-.tool__ms { flex: none; margin-left: auto; color: var(--color-text-tertiary); font-size: 11px; font-variant-numeric: tabular-nums; }
-.tool__expand { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-xs); color: var(--color-text-tertiary); cursor: pointer; }
-.tool__expand:hover { background: var(--color-code-bg); color: var(--color-text-primary); }
-.tool__state { flex: none; margin-left: auto; color: var(--color-text-tertiary); font-size: 11px; }
-.tool__out {
-  margin: 0 6px 4px 40px; padding: 6px 10px; border-left: 2px solid var(--color-border);
-  border-radius: 0 var(--radius-xs) var(--radius-xs) 0; background: var(--color-code-bg);
-  font-size: var(--font-size-xs); color: var(--color-text-tertiary); line-height: 1.65;
-  white-space: pre-wrap; word-break: break-word;
-}
-
-/* 收纳行：「收起过程 / 展开过程」一条分隔线，点开看完整调用链 */
-.fold {
-  display: flex; align-items: center; gap: 6px; width: 100%; margin: 4px 0; padding: 7px 4px;
-  border: 0; border-top: 1px solid var(--color-border); background: transparent;
-  color: var(--color-text-tertiary); font-size: var(--font-size-xs); cursor: pointer; text-align: left;
-}
-.fold:hover { color: var(--color-text-secondary); }
-.fold__meta { margin-left: auto; opacity: .8; }
 
 /* 思考过程：一行标题 + 摘要窥视 + 回看，展开后是完整正文 */
 .turn--think { padding: 2px 0; }

@@ -134,7 +134,8 @@ export function registerLibraryRoutes(router: Router, ownRootFor: WorkspacePicke
   /** 多格式上传：base64 原字节进来，原样落盘，再按格式抽取正文（抽不到不影响保存） */
   router.post('/api/v1/library/upload-file', async ({ req, res, identity }) => {
     if (!guard(identity, res)) return;
-    const body = (await readBody(req, MAX_BINARY_UPLOAD + 2 * 1024 * 1024)) as Record<string, unknown>;
+    // base64 会把体积放大约 1/3：按编码后的长度给上限，20MB 原文件才不会被 413 卡住
+    const body = (await readBody(req, Math.ceil(MAX_BINARY_UPLOAD * 4 / 3) + 2 * 1024 * 1024)) as Record<string, unknown>;
     const name = asString(body.name);
     const data = asString(body.dataBase64);
     if (!name || !data) {

@@ -56,5 +56,46 @@ const api = read('packages/sdk/src/api.ts');
 ok('subscribeTaskEvents 处理 onerror', /source\.onerror/.test(api));
 ok('subscribeTaskEvents 终态时关闭连接', /task\.completed.*source\.close\(\)|task\.completed[\s\S]{0,200}source\.close\(\)/.test(api));
 
+// 5) 对话记录是服务端唯一真相：界面不许自己留一份「删不掉的对话」
+const TASK_FILES = [
+  'apps/teacher-web/src/shared/useAgentTask.ts',
+  'apps/student-web/src/app/useAgentTask.ts',
+];
+for (const rel of TASK_FILES) {
+  const src = read(rel);
+  // 快照里没有服务端对话 id → 不恢复：这种记录服务端没有，删也删不掉，不能占着对话区
+  ok(rel + ' 恢复前校验服务端对话 id', /if \(!snap\.state\.conversationId\)/.test(src) && src.includes('clearSnapshot(storageKey)'));
+  // 别人删掉了正打开的这段 → 对话区一起清空
+  ok(rel + ' 删记录会清空当前对话区', /msg\.removed\.includes\(state\.conversationId\)/.test(src));
+  // 换目录 → 正打开的那段属于旧目录，一并清掉
+  ok(rel + ' 换工作空间会清空当前对话区', /msg\.workspace && state\.conversationId/.test(src));
+  // 点工作伙伴 = 新建会话（按槽位点名）
+  ok(rel + ' 新建会话按槽位点名处理', src.includes('newChatTarget') && src.includes('consumeNewChat'));
+}
+const partner = read('packages/ui/src/shell/PartnerList.vue');
+ok('点工作伙伴会新建该 Agent 的会话', /requestNewChat\(path\)/.test(partner));
+const history = read('packages/ui/src/agent/history.ts');
+ok('对话记录只从服务端读（不再写 localStorage）', !/localStorage\.setItem\([^)]*space-history/.test(history));
+ok('换工作空间会通知界面清掉旧目录的对话', history.includes('notifyWorkspaceChanged'));
+const run = read('packages/ui/src/agent/conversation-run.ts');
+ok('任务号失效时在同段对话里另起任务', /status === 404/.test(run) && /deps\.submit\(deps\.prompt\)/.test(run));
+const convRoutes = read('services/api/src/routes/conversations.ts');
+ok('删除对话会级联清任务与前文', convRoutes.includes('runtime.forget(taskId)') && convRoutes.includes('sessions.dropTasks'));
+ok('对话按工作空间隔离（别的目录按不存在处理）', /record\.workspacePath !== deps\.rootFor/.test(convRoutes));
+const taskRoutes = read('services/api/src/routes/tasks.ts');
+ok('回放读内核状态目录（绑定目录时也能读到帧）', /runtime\.stateRoot \?\? runtime\.workspaceRoot/.test(taskRoutes));
+
+// 6) 重开记录=接着看：回放落盘帧（计划/思考/产物），任务还在跑就续流，不假显「已完成」
+const replaySrc = read('packages/ui/src/agent/conversation-replay.ts');
+ok('回放把落盘帧折回状态', /createRunFolder\(state/.test(replaySrc) && replayFramesOk());
+ok('终态才停，非终态标记 live 续流', /TERMINAL_STATUS\.includes/.test(replaySrc) && /live: true/.test(replaySrc));
+ok('正文已由答句铺回：回放跳过 token 帧防叠写', /includeTokens = true/.test(replaySrc) && /includeTokens && frame\.event\.type === 'token'/.test(replaySrc));
+ok('任务随服务重启消失：返回 live=false 不炸', /catch \{[\s\S]{0,40}return \{ seq: 0, live: false \}/.test(replaySrc));
+for (const rel of TASK_FILES) {
+  const src = read(rel);
+  ok(rel + ' 打开记录会回放任务进度', src.includes('recoverTaskProgress') && /lastSeq = seq/.test(src) && /if \(live\) subscribe/.test(src));
+}
+function replayFramesOk() { try { return /folder\.apply\(frame\.event\)/.test(replaySrc); } catch { return false; } }
+
 console.log('\n结果：' + pass + ' 通过，' + fail + ' 失败');
 if (fail > 0) process.exitCode = 1;

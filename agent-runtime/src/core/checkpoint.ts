@@ -3,7 +3,7 @@
  * 为什么存这么多：断点恢复要能「接着上一步往下跑」，只存步数是不够的——
  * 产物清单、对话历史与已产出文件路径都得在，否则恢复出来的任务等于从头再来。
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ArtifactRef } from '../../../packages/sdk/src/index.ts';
 import type { ModelMessage } from '../models/provider.ts';
@@ -29,6 +29,8 @@ export interface CheckpointStore {
   load(taskId: string): Checkpoint | undefined;
   /** 列出全部断点：服务启动时用它把中断的任务重新挂出来 */
   list(): Checkpoint[];
+  /** 删除断点：对话删除后不能再被「断点恢复」捞回来 */
+  remove(taskId: string): void;
 }
 
 export function createCheckpointStore(dir: string): CheckpointStore {
@@ -51,6 +53,10 @@ export function createCheckpointStore(dir: string): CheckpointStore {
         if (cp) out.push(cp);
       }
       return out.sort((a, b) => a.updatedAt - b.updatedAt);
+    },
+    remove(taskId: string): void {
+      // 只删本任务那一个文件：force 让「本来就没有」不算错
+      try { rmSync(join(dir, taskId + '.json'), { force: true }); } catch { /* 删不掉就留着，不阻塞对话删除 */ }
     },
   };
   return store;

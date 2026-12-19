@@ -81,6 +81,17 @@ export interface Citation {
   snippet: string;
 }
 
+/**
+ * 用户在输入框里关联的资料（知识库文件、资料库文件或文件夹里挑出的那几份）。
+ * 随任务一起提交，服务端按上限截断后注入上下文——模型读到的是原文，不是文件名。
+ */
+export interface TaskMaterial {
+  /** 显示名：文件名或「文件夹 / 文件名」 */
+  name: string;
+  /** 正文 */
+  text: string;
+}
+
 export interface ArtifactRef {
   id: string;
   type: ArtifactType;

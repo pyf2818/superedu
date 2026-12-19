@@ -1,6 +1,6 @@
 /** 后端访问封装：只做路径与类型映射，不含 UI 状态；协议类型一律来自 @superedu/sdk */
 import { api, subscribeTaskEvents } from '@superedu/sdk';
-import type { AgentEvent, ArtifactRef, CapabilityCatalog, PlanStep, Platform, RiskLevel, TaskStatus } from '@superedu/sdk';
+import type { AgentEvent, ArtifactRef, CapabilityCatalog, PlanStep, Platform, RiskLevel, TaskMaterial, TaskStatus } from '@superedu/sdk';
 
 export { subscribeTaskEvents };
 export type { AgentEvent };
@@ -27,10 +27,14 @@ export interface SubmitInput {
   kbBaseIds: string[];
   /** 办公 Agent 的源表：用户在「数据文件」里选中的 CSV/TSV 文件名 */
   attachments?: string[];
+  /** 用户在输入框里关联的资料（知识库文件、资料库文件/文件夹）：正文随任务带进上下文 */
+  materials?: TaskMaterial[];
   planApprovalRequired?: boolean;
   sandbox?: 'read-only' | 'workspace-write' | 'full-access';
   /** 多智能体协作开关：不填由服务端按任务复杂度决定 */
   multiAgent?: boolean;
+  /** 联网搜索开关：开＝本轮直接可用 WebSearch / WebFetch 取外部公开信息 */
+  webSearch?: boolean;
   /** 模型推理强度 */
   reasoningEffort?: 'low' | 'medium' | 'high';
   /** 执行模式：auto 只问 L3 危险操作；semi 计划先确认+L3 问；manual 每个非只读都问 */

@@ -50,6 +50,8 @@ export interface TaskListItem {
   approval?: { approvalId: string; level: string; action: string; preview: string };
   updatedAt?: number;
   createdAt?: number;
+  /** 已产出的最后一帧序号：打开记录后追问从这里续流，不重放上一轮 */
+  lastSeq?: number;
 }
 
 /** 身份由会话决定：知识库接口不再接受前端声明的 role（学生可见性由服务端检索前过滤） */

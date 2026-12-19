@@ -248,5 +248,6 @@ function describe(patch: SettingsPatch): string {
   if (patch.privacy) parts.push('隐私');
   if (patch.appearance) parts.push('壁纸');
   if (patch.routing) parts.push('能力位路由');
+  if (patch.profile) parts.push('画像');
   return parts.length ? parts.join(' / ') : '偏好';
 }

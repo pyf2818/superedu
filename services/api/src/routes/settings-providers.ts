@@ -35,7 +35,7 @@ export function registerProviderRoutes(router: Router, workspaceRoot: string, au
     const body = await readBody(ctx.req);
     const name = asString(body.name).trim().slice(0, 60);
     const baseUrl = normalizeBase(asString(body.baseUrl));
-    const key = asString(body.apiKey).trim();
+    const key = asString(body.apiKey);
     const kind = providerKindOf(asString(body.kind));
     if (!name) {
       sendJson(ctx.res, 400, { error: 'bad_name', message: '给供应商起个名字，便于在列表里区分' });
@@ -45,8 +45,8 @@ export function registerProviderRoutes(router: Router, workspaceRoot: string, au
       sendJson(ctx.res, 400, { error: 'bad_base_url', message: '请填写接口地址（例如 https://api.example.com/v1）' });
       return;
     }
-    if (key && (key.length < 8 || /\s/.test(key))) {
-      sendJson(ctx.res, 400, { error: 'bad_key', message: '密钥长度不足 8 位或含空白字符，请检查是否复制完整' });
+    if (!key && body.apiKey !== undefined) {
+      sendJson(ctx.res, 400, { error: 'bad_key', message: '密钥不能为空；不设置密钥请留空此字段' });
       return;
     }
     const record: ProviderRecord = {
@@ -98,11 +98,8 @@ export function registerProviderRoutes(router: Router, workspaceRoot: string, au
       const next = normalizeBase(asString(body.baseUrl));
       if (next) record.baseUrl = next;
     }
-    const key = asString(body.apiKey).trim();
-    if (key && (key.length < 8 || /\s/.test(key))) {
-      sendJson(ctx.res, 400, { error: 'bad_key', message: '密钥长度不足 8 位或含空白字符' });
-      return;
-    }
+    const key = asString(body.apiKey);
+    // 空值保持“未设置”，非空密钥原样保存；长度与空白由服务商自行定义。
     if (key) {
       const secrets = readSecrets(workspaceRoot);
       secrets[providerSecretKey(viewer.userId, record.id)] = key;

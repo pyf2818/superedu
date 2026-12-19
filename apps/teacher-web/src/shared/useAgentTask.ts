@@ -3,16 +3,20 @@ import { computed, effectScope, reactive, shallowRef, watch } from 'vue';
 import type { AgentEvent, ArtifactRef, Citation, PlanStep, RiskLevel, TaskStatus } from '@superedu/sdk';
 import { continueTaskRun } from '@superedu/sdk';
 import { cancelTask, decideApproval, submitTask, subscribeTaskEvents } from '../app/api-client.ts';
-import type { ApprovalDecision, SubmitInput } from '../app/api-client.ts';
+import type { SubmitInput } from '../app/api-client.ts';
 import { submitOptions } from '@superedu/ui';
 import { rememberTurn } from './agent-memory.ts';
-import { type HistoryEntry } from '@superedu/ui';
-import { archiveRun, clearSnapshot, queueSnapshot, readSnapshot, replayHistory, sliceTurns, type AgentTurn } from './agent-history.ts';
-import { bindHistoryBridge, NEW_CHAT_EVENT, takePendingHistory } from '@superedu/ui';
-export type { AgentTurn } from './agent-history.ts';
+import {
+  bindHistoryBridge, clearSnapshot, consumeNewChat, conversationExists, createRunControls, createRunFolder,
+  newChatTarget, NEW_CHAT_EVENT, onConversationsChanged, openConversationTurns, queueSnapshot, readSnapshot,
+  recoverTaskProgress, replayTurns, runFollowUp, sliceTurns, startConversation, takePendingHistory, type AgentTurn, type HistoryEntry,
+} from '@superedu/ui';
+export type { AgentTurn } from '@superedu/ui';
 export interface ApprovalView { approvalId: string; level: RiskLevel; action: string; preview: string }
 export interface AgentTaskState {
   taskId: string;
+  /** 这段对话在服务端的条目 id：删除、恢复、跨窗口同步都以它为钥匙 */
+  conversationId: string;
   status: TaskStatus;
   plan: PlanStep[];
   events: AgentEvent[];
@@ -24,7 +28,7 @@ export interface AgentTaskState {
   error: string;
   model: string;
   busy: boolean;
-  /** 事件流断开时的提示：界面据此显示「连接中断，点击重连」，不假装还在执行 */
+  /** 事件流断开提示：界面显示「连接中断，点击重连」 */
   streamError: string;
 }
 const TERMINAL: TaskStatus[] = ['completed', 'failed', 'cancelled', 'needs_revision'];
@@ -46,6 +50,7 @@ export function useAgentTask(key?: string): ReturnType<typeof createController> 
 function createController(storageKey: string) {
   const state = reactive<AgentTaskState>({
     taskId: '',
+    conversationId: '',
     status: 'created',
     plan: [],
     events: [],
@@ -63,6 +68,8 @@ function createController(storageKey: string) {
   let unsubscribe: (() => void) | undefined;
   /** 已收到的最后一帧序号：重连与追问都从这里续，不重放旧事件 */
   let lastSeq = 0;
+  /** 上一次提交的口径（平台/知识库/沙箱）：任务号失效时按同一口径另起一个任务 */
+  let lastSubmit: SubmitInput | null = null;
   function subscribe(taskId: string): void {
     unsubscribe?.();
     state.streamError = '';
@@ -70,7 +77,7 @@ function createController(storageKey: string) {
       taskId,
       (event, seq) => {
         if (seq > lastSeq) lastSeq = seq;
-        apply(event);
+        folder.apply(event);
       },
       () => { state.streamError = '连接中断，点击重连'; },
       lastSeq,
@@ -88,11 +95,11 @@ function createController(storageKey: string) {
     unsubscribe?.();
     unsubscribe = undefined;
     lastSeq = 0;
-    if (tokenTimer !== undefined) { clearTimeout(tokenTimer); tokenTimer = undefined; }
-    tokenBuf = '';
+    lastSubmit = null;
+    folder.flush();
     turns.value = [];
     Object.assign(state, {
-      taskId: '', status: 'created', plan: [], events: [], artifacts: [], output: '',
+      taskId: '', conversationId: '', status: 'created', plan: [], events: [], artifacts: [], output: '',
       citations: [], approval: null, summary: '', error: '', streamError: '',
     });
   }
@@ -105,80 +112,31 @@ function createController(storageKey: string) {
     }];
   }
 
-  function upsert(artifact: ArtifactRef): void {
-    const index = state.artifacts.findIndex((item) => item.id === artifact.id);
-    if (index >= 0) state.artifacts.splice(index, 1, artifact);
-    else state.artifacts.push(artifact);
-  }
-
-  /** token 攒批：逐 token 写响应式字符串会让投影与渲染每帧全跑一遍，80ms 合一段，观感仍是流式 */
-  let tokenBuf = '';
-  let tokenTimer: ReturnType<typeof setTimeout> | undefined;
-  const flushTokens = (): void => {
-    if (tokenTimer !== undefined) { clearTimeout(tokenTimer); tokenTimer = undefined; }
-    if (tokenBuf) { state.output += tokenBuf; tokenBuf = ''; }
-  };
-
-  function apply(event: AgentEvent): void {
-    // token 只累进 output：不进 events，避免每 token 触发全量投影／深监听遍历／历史重放
-    if (event.type === 'token') {
-      tokenBuf += event.delta;
-      if (tokenTimer === undefined) tokenTimer = setTimeout(flushTokens, 80);
-      return;
-    }
-    // 非 token 帧先把攒下的正文落下，保证正文与事件顺序一致
-    flushTokens();
-    state.events.push(event);
-    if (event.type === 'task.started') {
-      state.plan = event.plan;
-      state.status = 'running';
-      return;
-    }
-    if (event.type === 'plan.updated') { state.plan = event.steps; return; }
-    if (event.type === 'citation') { state.citations = event.sources; return; }
-    if (event.type === 'artifact.created' || event.type === 'artifact.updated') { upsert(event.artifact); return; }
-    if (event.type === 'approval.required') {
-      state.approval = { approvalId: event.approvalId, level: event.level, action: event.action, preview: event.preview };
-      state.status = 'awaiting_approval';
-      return;
-    }
-    if (event.type === 'task.resumed') {
-      // 审批已处理（通过／超时）：清掉审批卡，回到运行中
-      state.approval = null;
-      if (state.status === 'awaiting_approval' || state.status === 'paused') state.status = 'running';
-      return;
-    }
-    if (event.type === 'task.paused') { state.status = 'paused'; return; }
-    if (event.type === 'task.completed') {
-      // needs_revision 也是收尾：事件里带真实终态，界面立刻结束而不是拖着「执行中」
-      state.status = event.status ?? 'completed';
-      state.summary = event.summary;
-      state.approval = null;
-      event.artifacts.forEach(upsert);
-      rememberTurn(storageKey, turns.value, event.summary, state.output);
-      return;
-    }
-    if (event.type === 'task.failed') {
-      state.status = 'failed';
-      state.error = event.message;
-      state.approval = null;
-    }
-  }
-
-  /** 新对话：先把上一段收进当前空间的对话历史，再清空提交 */
-  function archiveCurrent(): void { flushTokens(); archiveRun(storageKey, state.taskId, slices()); }
+  // 事件流折叠（token 攒批 / 计划 / 产物 / 审批 / 终态）与另一端共用一份实现
+  const folder = createRunFolder(state, () => {
+    rememberTurn(storageKey, turns.value, state.summary, state.output);
+    recordAnswer();
+  });
+  // 入档、审批、取消共用一份实现；答句取本轮切片（多轮追问不串句）
+  const { recordTurn, recordAnswer, decide, cancel } = createRunControls({
+    state,
+    answer: () => { folder.flush(); return slices().at(-1)?.output?.trim() ?? ''; },
+    decideApproval,
+    cancelTask,
+  });
 
   async function start(input: SubmitInput): Promise<boolean> {
-    archiveCurrent();
     reset();
     beginTurn(input.prompt);
     state.busy = true;
+    lastSubmit = input;
     try {
       const created = await submitTask({ ...submitOptions(), ...input });
       state.taskId = created.taskId;
       state.model = created.model ?? '';
-      // 拿到任务号就落进侧栏历史：不等跑完，侧栏立刻能看到这条新会话
-      archiveCurrent();
+      // 记录建不出来（后端不通）也不该挡住对话：留空，这一段只在当前界面里
+      state.conversationId = await startConversation(storageKey, input.platform).catch(() => '');
+      recordTurn('user', input.prompt);
       subscribe(created.taskId);
       return true;
     } catch (err) {
@@ -190,10 +148,7 @@ function createController(storageKey: string) {
     }
   }
 
-  /**
-   * 同一任务内继续追问：走服务端续跑接口，计划、产物与对话都接着上一轮，不清空既有状态。
-   * 任务号不变，事件流在终态时已被客户端关闭，这里按已收帧序号重新挂上。
-   */
+  /** 同一任务内追问：走续跑接口，计划/产物/对话接着上一轮；任务号不变，按已收帧序号重挂流 */
   async function followUp(prompt: string, reasoningEffort?: 'low' | 'medium' | 'high'): Promise<boolean> {
     if (!state.taskId) return false;
     beginTurn(prompt);
@@ -201,99 +156,120 @@ function createController(storageKey: string) {
     state.error = '';
     state.busy = true;
     try {
-      await continueTaskRun(state.taskId, { prompt, ...(reasoningEffort ? { reasoningEffort } : {}) });
-      subscribe(state.taskId);
-      return true;
-    } catch (err) {
-      // 网络类失败（fetch 抛 TypeError，无 status 字段）：后端可能已受理、任务还在跑，不能判终态——
-      // 保留 running、重挂监听等补帧；后端明确报错（ApiError 带 status）才是真失败
-      const network = !(err instanceof Error && 'status' in err && ((err as { status?: number }).status ?? 0) > 0);
-      if (network && state.taskId) {
+      const result = await runFollowUp({
+        state,
+        prompt,
+        continueRun: async () => { await continueTaskRun(state.taskId, { prompt, ...(reasoningEffort ? { reasoningEffort } : {}) }); },
+        // 任务号失效时按上一次的口径另起一个任务：同一段对话里接着跑，记录不断
+        submit: (text) => {
+          if (!lastSubmit) throw new Error('没有可复用的提交口径');
+          return submitTask({ ...submitOptions(), ...lastSubmit, prompt: text });
+        },
+        subscribe,
+        record: recordTurn,
+      });
+      if (result.kind === 'ok') return true;
+      if (result.kind === 'network') {
         state.status = 'running';
         state.streamError = '追问请求中断，重连中';
         subscribe(state.taskId);
         return true;
       }
       state.status = 'failed';
-      state.error = '追问失败：' + (err instanceof Error ? err.message : String(err));
+      state.error = result.kind === 'gone'
+        ? '追问失败：这段对话的任务已不存在（服务重启或记录已删），点顶栏「新对话」重开一段'
+        : '追问失败：' + result.message;
       return false;
     } finally {
       state.busy = false;
     }
   }
 
-  async function decide(decision: ApprovalDecision): Promise<void> {
-    const current = state.approval;
-    if (!current || !state.taskId) return;
-    try {
-      await decideApproval(state.taskId, current.approvalId, decision);
-      state.approval = null;
-      state.status = 'running';
-    } catch (err) {
-      state.error = '审批提交失败：' + (err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  async function cancel(): Promise<void> {
-    if (!state.taskId) return;
-    try { await cancelTask(state.taskId); } catch { /* 取消失败不阻塞界面 */ }
-  }
-
   function dispose(): void {
-    flushTokens();
+    folder.flush();
     unsubscribe?.();
     unsubscribe = undefined;
   }
 
-  /** 按轮次切片（实现见 agent-history.ts，含同引用缓存） */
+  /** 按轮次切片（实现见 packages/ui 的 conversation-run.ts，含同引用缓存） */
   function slices(): Array<{ prompt: string; output: string; events: AgentEvent[] }> {
     return sliceTurns(turns.value, state.output, state.events);
   }
 
-  const active = computed(() => !TERMINAL.includes(state.status));
+  // 没有任务号就不算在跑：新对话停在 created 态时不能锁住输入框
+  const active = computed(() => Boolean(state.taskId) && !TERMINAL.includes(state.status));
 
   const persist = (): void => queueSnapshot(storageKey, () => ({ state, turns: turns.value }));
 
   function restore(): void {
     const snap = readSnapshot<AgentTaskState, AgentTurn>(storageKey);
     if (!snap?.state?.taskId) return;
+    // 快照里没有服务端对话 id：这段记录在服务器上根本不存在（老数据，或当时后端不通），
+    // 侧栏看不见它、删它也删不掉——不能让它占着对话区，直接丢
+    if (!snap.state.conversationId) {
+      clearSnapshot(storageKey);
+      return;
+    }
     Object.assign(state, snap.state);
     turns.value = snap.turns;
+    // 服务端已经没有这条对话（被删了 / 换了工作空间）：快照跟着丢，不能刷新后复活
+    if (state.conversationId) {
+      void conversationExists(state.conversationId).then((alive) => { if (!alive) reset(); });
+    }
     // 上次没结束的任务：直接续流，界面看到的是「还在跑」而不是空白
     if (!TERMINAL.includes(state.status)) subscribe(state.taskId);
   }
 
-  /** 打开侧栏里的历史：把那一轮问答重新铺回对话区，可以接着追问 */
-  function loadArchive(entry: HistoryEntry): void {
-    // 点到的就是当前控制器里这段对话（可能还在跑）：保留实时状态，别拿归档快照覆盖
-    if (entry.taskId && entry.taskId === state.taskId) return;
-    // 切走前先保存当前会话，运行中的对话不会因点开别的历史而丢失
-    archiveCurrent();
+  /** 打开侧栏里的对话：问答铺回 + 回放任务帧；任务还在跑就从最后一帧续流，不丢进度 */
+  async function loadArchive(entry: HistoryEntry): Promise<void> {
+    // 点到的就是当前这段（可能还在跑）：保留实时状态，别拿归档覆盖
+    if (entry.id === state.conversationId) return;
     reset();
-    const replay = replayHistory(entry);
-    Object.assign(state, { taskId: replay.taskId, status: 'completed', output: replay.output });
+    const recorded = await openConversationTurns(entry.id);
+    const replay = replayTurns(recorded);
+    Object.assign(state, { conversationId: entry.id, taskId: entry.taskId, status: 'completed', output: replay.output });
     turns.value = replay.turns;
+    // 记下这段对话的口径：任务号失效时按同一平台另起任务
+    lastSubmit = { platform: entry.platform as SubmitInput['platform'], prompt: '', kbBaseIds: [] };
+    const { seq, live } = await recoverTaskProgress(state, entry.taskId);
+    lastSeq = seq;
+    if (live) subscribe(entry.taskId);
+    persist();
   }
 
-  function newChat(): void { archiveCurrent(); reset(); }
-  restore();
-  bindHistoryBridge({ isCurrent: () => storageKey === defaultKey(), onOpen: loadArchive });
+  function newChat(): void { reset(); }
+  // 点伙伴先到、控制器后建（第一次进那个 Agent）：这一格刚被点名要新会话，别把旧快照铺回来
+  if (consumeNewChat(storageKey)) reset();
+  else restore();
+  bindHistoryBridge({ isCurrent: () => storageKey === defaultKey(), onOpen: (entry) => { void loadArchive(entry); } });
   const pendingHistory = takePendingHistory(storageKey);
-  if (pendingHistory) loadArchive(pendingHistory);
-  // 顶栏唯一的「新建对话」入口：只清当前激活的 Agent，别的槽位不动
-  window.addEventListener(NEW_CHAT_EVENT, () => { if (storageKey === defaultKey()) newChat(); });
+  if (pendingHistory) void loadArchive(pendingHistory);
+  // 别处（本窗口删除、其它窗口删除）删掉了正打开的这段：对话区一起清空，不留「侧栏没了中间还在」
+  onConversationsChanged((msg) => {
+    // 目录换了：正打开的那段属于旧目录，一并清掉，别把别的空间的对话挂在新空间里
+    if (msg.workspace && state.conversationId) { reset(); return; }
+    if (state.conversationId && msg.removed.includes(state.conversationId)) reset();
+  });
+  // 「新建对话」两个入口：顶栏只清当前激活的页签，侧栏伙伴点名清那一个。
+  window.addEventListener(NEW_CHAT_EVENT, (event) => {
+    const key = newChatTarget(event);
+    if (key) {
+      if (key !== storageKey) return;
+      consumeNewChat(key); // 这一格由我处理，待办清掉
+      newChat();
+      return;
+    }
+    if (storageKey === defaultKey()) newChat();
+  });
   // 控制器活在模块级 controllers 里、比视图活得久：watcher 必须放进游离作用域，
   // 否则切换其他 Agent 页签（视图卸载）时被组件 scope 一并停掉，之后状态变化不再落历史/快照。
   effectScope(true).run(() => {
     // 只盯会改变快照的浅层信号：deep watch 在流式输出时每个 token 都遍历整棵响应式树
     watch(
-      () => [state.status, state.taskId, state.summary, state.error, state.output.length, state.events.length, state.artifacts.length, state.approval, state.plan.length],
+      () => [state.status, state.taskId, state.conversationId, state.summary, state.error, state.output.length, state.events.length, state.artifacts.length, state.approval, state.plan.length],
       persist,
     );
     watch(turns, persist, { deep: true });
-    // 状态一离开 created 就落一次历史（开跑/暂停/收尾/追问都算）：侧栏不用等收尾才看得到。
-    // paused 也落一次：服务重启会让内存里的任务消失，快照是唯一能恢复的记录。
-    watch(() => state.status, (status) => { if (status !== 'created') archiveCurrent(); });
   });
 
   return { state, active, turns, start, followUp, decide, cancel, reset, newChat, dispose, reconnect, slices, loadArchive };

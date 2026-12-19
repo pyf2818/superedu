@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ArtifactType } from '../../../packages/sdk/src/index.ts';
 import type { ToolSpec } from './types.ts';
+import { evidenceOf } from '../core/evidence.ts';
 import { str } from './types.ts';
 
 
@@ -101,7 +102,7 @@ export const docTools: ToolSpec[] = [
       const prompt = str(args, 'title') || str(args, 'query') || '未命名任务';
       const title = str(args, 'title') || defaultTitle(docType);
       const content = str(args, 'content');
-      const evidence = (ctx.lastCitations ?? []).map((c) => ({ docTitle: c.docTitle, page: c.page, snippet: c.snippet }));
+      const evidence = evidenceOf(ctx).map((c) => ({ docTitle: c.docTitle, page: c.page, snippet: c.snippet }));
       const markdown = composeMarkdown({ title, docType, content: content || undefined, prompt, evidence });
       const fileName = slug(title) + '.md';
       const abs = join(ctx.workspace.artifacts, fileName);

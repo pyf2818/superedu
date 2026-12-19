@@ -4,6 +4,7 @@
  */
 import type { ModelPref, ModelTestResult } from '../../../../packages/sdk/src/index.ts';
 import { checkProbeUrl } from './settings-url-guard.ts';
+import { requestBase } from './settings-providers-store.ts';
 
 /** 真测：配置不齐就明确 skipped，绝不假装连通；失败把原因原样带回 */
 export async function probeModel(model: ModelPref, key?: string): Promise<ModelTestResult> {
@@ -11,13 +12,15 @@ export async function probeModel(model: ModelPref, key?: string): Promise<ModelT
   if (!key) return { status: 'skipped', detail: '未保存密钥：本机自建模型（如 Ollama）可留空；云服务需先保存密钥再测试。' };
 
   const endpoint = model.baseUrl.replace(/\/+$/, '') + '/chat/completions';
-  const blocked = await checkProbeUrl(endpoint);
+  const desktop = process.env.SUPEREDU_DESKTOP === '1';
+  const blocked = await checkProbeUrl(endpoint, { desktop });
   if (blocked) return { status: 'failed', detail: blocked };
+  const target = requestBase(endpoint);
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const res = await fetch(endpoint, {
+    const res = await fetch(target, {
       method: 'POST',
       redirect: 'manual',
       signal: controller.signal,

@@ -33,6 +33,14 @@
             v-model="password" class="field" type="password" :autocomplete="mode === 'register' ? 'new-password' : 'current-password'"
             placeholder="口令" aria-label="口令" />
 
+          <template v-if="mode === 'register'">
+            <label class="auth__profileTitle">完善初期画像（选填）</label>
+            <input v-model="profile.courses" class="field field--small" :aria-label="role === 'teacher' ? '任教授课' : '修读课程'" :placeholder="role === 'teacher' ? '任教授课，例如：Vue 前端开发' : '修读课程，例如：计算机网络'" />
+            <input v-model="profile.fields" class="field field--small" aria-label="专业或工作领域" placeholder="专业 / 工作领域" />
+            <input v-model="profile.interests" class="field field--small" aria-label="关注方向" placeholder="关注方向，例如：课堂互动、技能竞赛" />
+            <textarea v-model="profile.goals" class="field auth__textarea" aria-label="当前目标" placeholder="当前目标（选填）" rows="2" />
+          </template>
+
           <div v-if="mode === 'register' && roleChoices.length > 1" class="auth__chips">
             <button
               v-for="item in roleChoices" :key="item.value" type="button" class="auth__chip"
@@ -68,7 +76,8 @@
  * 登录 / 注册 / 游客入口的统一外壳：只管表单与提示，不发请求。
  * 会话状态留在各端 auth.ts 里——这个组件属于设计系统，不认识后端。
  */
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
+import type { RegisterInput, UserProfile } from '@superedu/sdk';
 
 export interface AuthDemoAccount { account: string; label: string; /** 只有服务端开启演示开关时才下发；前端包本身不带口令 */ password?: string }
 
@@ -100,7 +109,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   login: [payload: { account: string; password: string }];
-  register: [payload: { account: string; password: string; name: string; role: 'teacher' | 'student' }];
+  register: [payload: RegisterInput];
   guest: [];
 }>();
 
@@ -110,6 +119,7 @@ const account = ref('');
 const password = ref('');
 const name = ref('');
 const role = ref<Role>(props.roles[0] ?? 'student');
+const profile = reactive<UserProfile>({ courses: '', fields: '', interests: '', goals: '', bio: '' });
 const localError = ref('');
 
 const roleChoices = computed<Array<{ value: Role; label: string }>>(() =>
@@ -139,7 +149,7 @@ function submit(): void {
     emit('login', { account: account.value, password: password.value });
     return;
   }
-  emit('register', { account: account.value, password: password.value, name: name.value || account.value, role: role.value });
+  emit('register', { account: account.value, password: password.value, name: name.value || account.value, role: role.value, profile: { ...profile } });
 }
 </script>
 
@@ -211,6 +221,9 @@ function submit(): void {
   outline: none; border-color: var(--color-primary); background: var(--color-surface);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-primary) 16%, transparent);
 }
+.auth__profileTitle { margin: 4px 0 0; font-size: 12px; color: var(--color-text-secondary); }
+.field--small { height: 38px; font-size: 12px; }
+.auth__textarea { height: auto; min-height: 48px; padding: 9px 14px; resize: vertical; font-family: inherit; }
 .auth__chips { display: flex; gap: 8px; }
 .auth__chip {
   flex: 1; height: 36px; border-radius: 10px; cursor: pointer; font-size: 13px;

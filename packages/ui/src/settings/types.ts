@@ -43,7 +43,7 @@ export interface SettingsContext {
 }
 
 export type SettingsSectionKey =
-  | 'general' | 'appearance' | 'providers' | 'notify' | 'privacy' | 'account' | 'history' | 'about';
+  | 'general' | 'profile' | 'appearance' | 'providers' | 'notify' | 'privacy' | 'account' | 'history' | 'about';
 
 export interface SettingsSectionMeta {
   key: SettingsSectionKey;
@@ -55,6 +55,7 @@ export interface SettingsSectionMeta {
 /** 分区顺序就是用户配置设置时的心智顺序：先通用，再外观，再到模型与通知，最后是账号与版本 */
 export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
   { key: 'general', label: '通用', hint: '启动页 · 写权限 · 会话列表', icon: 'grid' },
+  { key: 'profile', label: '我的画像', hint: '课程 · 领域 · 关注 · 目标', icon: 'user' },
   { key: 'appearance', label: '外观与主题', hint: '浅色 / 深色 / 跟随系统', icon: 'monitor' },
   { key: 'providers', label: '模型与算力', hint: '供应商 · 拉取模型 · 生图 · 能力位', icon: 'nib' },
   { key: 'notify', label: '通知', hint: '任务完成 · 审批 · 广场', icon: 'bell' },

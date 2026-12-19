@@ -121,8 +121,9 @@ export function applyProfile(specs: ToolSpec[], platform: string | undefined): T
 }
 
 /** 按领域筛选核心工具 + 已由 ToolSearch 解锁的工具，大幅降低每轮 Schema Token 开销 */
-export function selectCoreTools(specs: ToolSpec[], platform?: string, unlocked?: Set<string>): ToolSpec[] {
-  const core = new Set(profileOf(platform).core);
+/** extra：本次任务由用户显式打开的能力（如联网搜索），不等 ToolSearch 解锁 */
+export function selectCoreTools(specs: ToolSpec[], platform?: string, unlocked?: Set<string>, extra?: string[]): ToolSpec[] {
+  const core = new Set([...profileOf(platform).core, ...(extra ?? [])]);
   return specs.filter((spec) => core.has(spec.name) || Boolean(unlocked?.has(spec.name)));
 }
 

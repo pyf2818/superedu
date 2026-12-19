@@ -27,18 +27,20 @@
     </div>
     <p v-if="message" class="panel__msg">{{ message }}</p>
     <div v-if="previewUrl" class="preview">
-      <header class="preview__head">
-        <span class="preview__url">{{ previewUrl }}</span>
-        <AppButton size="sm" variant="ghost" @click="previewUrl = ''">关闭预览</AppButton>
-      </header>
-      <iframe class="preview__frame" :src="previewUrl" sandbox="allow-scripts" title="产物预览" />
+      <PreviewHead
+        :title="previewFileName"
+        :file-name="previewFileName"
+        tone="primary"
+        @close="previewUrl = ''"
+      />
+      <iframe class="preview__frame" :src="previewUrl" sandbox="allow-scripts" title="产物预览" loading="lazy" />
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
-import { AgentArtifactCard, AppButton } from '@superedu/ui';
+import { computed, ref } from 'vue';
+import { AgentArtifactCard, AppButton, PreviewHead } from '@superedu/ui';
 import type { ArtifactRef } from '@superedu/sdk';
 import { artifactUrl } from '../../../app/api-client.ts';
 import { downloadUrl, exportablesFor, exportArtifact, formatLabel, isBinaryArtifact, type ExportFormat } from '../../../shared/artifact-export.ts';
@@ -49,6 +51,11 @@ const emit = defineEmits<{ (event: 'exported', item: { fileName: string }): void
 const previewUrl = ref('');
 const busy = ref('');
 const message = ref('');
+/** 预览区标题：末段文件名，没有则给「产物预览」 */
+const previewFileName = computed(() => {
+  const seg = previewUrl.value.split('/').filter(Boolean).pop() ?? '';
+  return seg || '产物预览';
+});
 
 /** 导出走服务端同一份转换实现；失败时把服务端说明原样显示，不吞掉原因 */
 async function runExport(fileName: string, format: ExportFormat): Promise<void> {
@@ -78,7 +85,5 @@ async function runExport(fileName: string, format: ExportFormat): Promise<void> 
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-1); padding-left: var(--space-1); }
 .actions__link { align-self: center; font-size: var(--font-size-xs); color: var(--color-accent); text-decoration: none; }
 .preview { display: grid; gap: var(--space-2); }
-.preview__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
-.preview__url { flex: 1; min-width: 0; text-align: left; font-size: var(--font-size-xs); color: var(--color-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview__frame { width: 100%; height: 420px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
 </style>

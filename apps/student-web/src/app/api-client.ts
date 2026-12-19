@@ -29,6 +29,8 @@ export interface SubmitInput {
   sandbox?: 'read-only' | 'workspace-write' | 'full-access';
   /** 多智能体协作开关：不填由服务端按任务复杂度决定 */
   multiAgent?: boolean;
+  /** 联网搜索开关：开＝本轮直接可用 WebSearch / WebFetch 取外部公开信息 */
+  webSearch?: boolean;
   /** 模型推理强度：与教师端对齐，输入器上的「快速/均衡/高推理」才真的生效 */
   reasoningEffort?: 'low' | 'medium' | 'high';
   /** 执行模式：auto 只问 L3 危险操作；semi 计划先确认+L3 问；manual 每个非只读都问 */

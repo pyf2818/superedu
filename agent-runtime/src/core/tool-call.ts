@@ -25,6 +25,8 @@ export interface CallEnv {
   history: ModelMessage[];
   stepArtifacts: string[];
   member?: TeamAssignment;
+  /** 联网搜索开关放开的只读工具：子智能体白名单之外同样放行 */
+  opened?: string[];
   blocked: Set<string>;
   breaker?: FailureBreaker;
   seq?: number;
@@ -49,7 +51,7 @@ function refuse(call: ModelToolCall, env: CallEnv, digest: string): false {
 function createInnerToolRunner(env: CallEnv): NonNullable<ToolContext['innerToolRunner']> {
   return async (name, args) => {
     // 与外层同一口径：成员白名单内的工具才能被容器工具内层调用，否则子智能体借 REPL 越权
-    if (env.member && !env.member.tools.includes(name) && name !== 'ToolSearch') {
+    if (env.member && !env.member.tools.includes(name) && name !== 'ToolSearch' && !(env.opened?.includes(name))) {
       return { ok: false, digest: '内层调用超出 ' + env.member.agentName + ' 授权范围：' + name, error: 'denied' };
     }
     const level = classify(name, args).level as RiskLevel;
@@ -77,7 +79,7 @@ export async function runToolCall(call: ModelToolCall, env: CallEnv): Promise<bo
   const { taskId, emit, member } = env;
   if (env.blocked.has(call.name)) return refuse(call, env, '同一步内此前已被拒绝，不再重复执行');
   if (env.breaker?.tripped(call.name)) return refuse(call, env, '该工具连续多次报错已触发熔断，请更换方案或向用户确认');
-  if (member && !member.tools.includes(call.name) && call.name !== 'ToolSearch') {
+  if (member && !member.tools.includes(call.name) && call.name !== 'ToolSearch' && !(env.opened?.includes(call.name))) {
     return refuse(call, env, member.agentName + ' 授权范围外已拒绝：' + call.name);
   }
 

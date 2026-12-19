@@ -6,7 +6,7 @@
   <AppShell v-else :brand="brand" :nav-groups="navGroups" :user="currentUser" partners-when-collapsed settings-to="/settings"
     @logout="onLogout" @switch-account="onSwitchAccount" @open-settings="openSettingsSection">
     <template #topbar-actions>
-      <AppButton class="topbar-new" variant="soft" size="sm" icon="nib" @click="openNewTask">{{ isAgentPage ? '新对话' : '新建' }}</AppButton>
+      <AppButton class="topbar-new" variant="soft" size="sm" icon="nib" @click="openNewTask">{{ isAgentPage ? '新对话' : isKbPage ? '新建文件' : '新建' }}</AppButton>
       <AppTag v-if="trialBadge" tone="warning">{{ trialBadge }}</AppTag>
       <AppIconButton name="search" label="全局搜索 (Ctrl+Shift+K)" @click="searchOpen = true" />
       <AppIconButton name="bell" label="通知中心" @click="notifyOpen = !notifyOpen" />
@@ -149,11 +149,13 @@ async function onSwitchAccount(): Promise<void> {
 function onSkillSaved(name: string): void {
   pushToast({ tone: 'success', title: '已保存：' + name, detail: '在输入框里输入 / 就能从列表里选到它' });
 }
-/** 顶栏是唯一的「新建对话」入口：在某个 Agent 页就清空当前对话，其它页回首页多 Agent 舞台 */
+/** 顶栏是唯一的「新建对话」入口：在某个 Agent 页就清空当前对话，知识库页直接新建文件，其它页回首页多 Agent 舞台 */
 const AGENT_ROUTES = new Set(['teaching', 'office', 'competition']);
 const isAgentPage = computed(() => AGENT_ROUTES.has(String(route.name)));
+const isKbPage = computed(() => route.name === 'kb');
 function openNewTask(): void {
   if (isAgentPage.value) { requestNewChat(); return; }
+  if (isKbPage.value) { window.dispatchEvent(new Event('superedu:kb-new')); return; }
   void router.push('/');
 }
 </script>

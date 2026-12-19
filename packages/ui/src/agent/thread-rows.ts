@@ -8,14 +8,21 @@ export interface FlowRow { kind: 'flow'; key: string; tools: ToolRow[]; running:
 export interface ThinkRow { kind: 'think'; key: string; text: string }
 export type DisplayRow = Exclude<TranscriptRow, ToolRow> | FlowRow | ThinkRow;
 
-export function roundGroups(flow: FlowRow): Array<{ round: number; tools: ToolRow[]; parallel: number }> {
+export interface RoundGroup { round: number; tools: ToolRow[]; parallel: number }
+
+export function groupByRound(tools: ToolRow[]): RoundGroup[] {
   const map = new Map<number, ToolRow[]>();
-  for (const tool of flow.tools) {
+  for (const tool of tools) {
     const bucket = map.get(tool.round) ?? [];
     bucket.push(tool);
     map.set(tool.round, bucket);
   }
-  return [...map.entries()].map(([round, tools]) => ({ round, tools, parallel: tools.length }));
+  return [...map.entries()].map(([round, ts]) => ({ round, tools: ts, parallel: ts.length }));
+}
+
+/** FlowRow 与裸工具列表都能按轮分组：执行过程收纳块与工具轨迹共用一套切法 */
+export function roundGroups(flow: FlowRow): RoundGroup[] {
+  return groupByRound(flow.tools);
 }
 
 export function groupFlows(list: TranscriptRow[]): DisplayRow[] {

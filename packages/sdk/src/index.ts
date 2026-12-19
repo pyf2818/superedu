@@ -10,6 +10,8 @@ export * from './meta.ts';
 export * from './channel.ts';
 export * from './workspace.ts';
 export * from './session.ts';
+export * from './conversation.ts';
 export * from './providers.ts';
 export * from './competition.ts';
+export * from './agent-minds.ts';
 export { api, ApiError, subscribeTaskEvents, UNAUTHORIZED_EVENT } from './api.ts';

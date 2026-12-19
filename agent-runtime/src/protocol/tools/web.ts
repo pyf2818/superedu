@@ -1,21 +1,13 @@
 /** WebFetch / WebSearch：外部信息入口。抓取是只读、限时、去脚本的；检索必须真有通道，没有就明确报未配置 */
 import type { JsonSchema, ProtocolContext, Tool } from '../types.ts';
 import { buildTool } from '../types.ts';
+import { cleanPageText, htmlToText } from '../../tools/competition/crawl.ts';
 
 const FETCH_TIMEOUT = 15_000;
 
+/** 站点导航、页脚、分享栏这类版面噪声一并清掉：模型要的是正文，不是菜单 */
 function plainText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return cleanPageText(htmlToText(html));
 }
 
 export const WebFetchSchema: JsonSchema = {

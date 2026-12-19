@@ -15,7 +15,7 @@ import { useSettingsScreen } from './useSettingsScreen.ts';
 const { ctx, save, changeTheme, changeKey, test, changeImageKey, testImage, testRoute, diagnose, rollback, logoutAll, leave, close, openWindow } = useSettingsScreen();
 
 /** 模型未配置提醒里的「去配置」带 ?section=providers，进来就直接落在模型与算力，不用再找一遍 */
-const SECTION_KEYS: SettingsSectionKey[] = ['general', 'appearance', 'providers', 'notify', 'privacy', 'account', 'history', 'about'];
+const SECTION_KEYS: SettingsSectionKey[] = ['general', 'profile', 'appearance', 'providers', 'notify', 'privacy', 'account', 'history', 'about'];
 const route = useRoute();
 const initial = computed<SettingsSectionKey>(() => {
   const raw = String(route.query.section ?? '').trim();

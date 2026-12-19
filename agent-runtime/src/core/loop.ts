@@ -12,12 +12,13 @@ import type { Sandbox } from '../policy/sandbox.ts';
 import type { ToolRegistry } from '../tools/registry.ts';
 import type { ModelRouter } from '../models/router.ts';
 import { AgentModelError } from '../models/errors.ts';
-import type { RuntimePlanStep, TaskInput } from './types.ts';
+import type { RuntimePlanStep, TaskInput, ToolContext } from './types.ts';
 import { newRunState, type RunStateStore } from './run-state.ts';
 import { executeSteps, finalize, resumeTask } from './execute.ts';
 import { dispatchTeam, teamView, teamWanted } from './subagents.ts';
 import { isDirectQuestion, isLightGreeting } from './greeting.ts';
 import { platformBrief } from './context.ts';
+import { collectEvidence } from './evidence.ts';
 
 export interface LoopDeps {
   taskId: string;
@@ -30,6 +31,8 @@ export interface LoopDeps {
   sandbox: Sandbox;
   memory: string;
   isCancelled: () => boolean;
+  /** 用户自定义专家（按账号读取）：分派团队时与内置成员合并 */
+  experts?: ToolContext['customExperts'];
   onStatus: (status: TaskStatus, artifacts?: ArtifactRef[]) => void;
 }
 
@@ -79,7 +82,7 @@ export async function runTask(deps: LoopDeps, runs: RunStateStore): Promise<Loop
   emit({ type: 'task.started', taskId, platform: input.platform, plan: steps });
 
   const state = newRunState(deps, input, steps);
-  state.team = teamWanted(input.multiAgent, steps.length) ? dispatchTeam(steps) : [];
+  state.team = teamWanted(input.multiAgent, steps.length) ? dispatchTeam(steps, input.platform, state.toolCtx.customExperts) : [];
   if (state.team.length) {
     emit({
       type: 'subagent.plan',
@@ -244,10 +247,11 @@ async function answerLight(deps: LoopDeps, state: ReturnType<typeof newRunState>
   if (!provider) return fail(new AgentModelError('model_required', '未配置可用模型，无法回应', '检查模型配置后重试', true));
   const capability = provider.capabilities.includes(mode.prefer) ? mode.prefer : provider.capabilities[0] ?? mode.prefer;
 
+  const evidenceNote = kind === 'question' ? await collectEvidence(state.input, state.toolCtx, emit, question) : '';
   const messages = [
     {
       role: 'system' as const,
-      content: [...platformBrief(input.platform), '', mode.hint].join('\n'),
+      content: [...platformBrief(input.platform), '', mode.hint, ...(evidenceNote ? ['', evidenceNote] : [])].join('\n'),
     },
     ...state.parentHistory,
     { role: 'user' as const, content: question },

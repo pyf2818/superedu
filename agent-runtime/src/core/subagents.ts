@@ -16,6 +16,9 @@ export interface SubagentSpec {
   capability: ModelCapability;
   tools: string[];
   kinds: StepKind[];
+  /** 适用平台：缺省通用；界面按平台分组展示，分派不按平台过滤 */
+  platform?: string;
+  builtin?: boolean;
 }
 
 export const SUBAGENTS: SubagentSpec[] = [
@@ -26,6 +29,7 @@ export const SUBAGENTS: SubagentSpec[] = [
     capability: 'fast.chat',
     tools: ['kb.search', 'sheet.read', 'comp.sources', 'comp.collect', 'web.fetch', 'fs.list', 'office.read', 'computer.whitelist', 'computer.observe'],
     kinds: ['search'],
+    builtin: true,
   },
   {
     id: 'analyst',
@@ -34,6 +38,7 @@ export const SUBAGENTS: SubagentSpec[] = [
     capability: 'reasoning.long',
     tools: ['kb.search', 'fs.read', 'fs.list', 'sheet.read', 'comp.timeline'],
     kinds: ['reason'],
+    builtin: true,
   },
   {
     id: 'writer',
@@ -42,6 +47,7 @@ export const SUBAGENTS: SubagentSpec[] = [
     capability: 'doc.office',
     tools: ['doc.write', 'sheet.transform', 'comp.timeline', 'outbound.prepare', 'computer.plan', 'kb.search', 'fs.read', 'fs.locate'],
     kinds: ['draft'],
+    builtin: true,
   },
   {
     id: 'maker',
@@ -50,6 +56,7 @@ export const SUBAGENTS: SubagentSpec[] = [
     capability: 'code.generation',
     tools: ['page.build', 'explain.build', 'visual.build', 'sheet.transform', 'office.export', 'outbound.submit', 'fs.list', 'fs.read', 'fs.write'],
     kinds: ['render'],
+    builtin: true,
   },
   {
     id: 'checker',
@@ -58,6 +65,77 @@ export const SUBAGENTS: SubagentSpec[] = [
     capability: 'fast.chat',
     tools: ['sheet.verify', 'fs.read', 'fs.list', 'office.read'],
     kinds: ['verify'],
+    builtin: true,
+  },
+  {
+    id: 'courseware',
+    name: '课件师',
+    role: '教学场景专属：把讲稿变成 BOPPPS 分页课件与随堂互动，只管 render 步骤',
+    capability: 'code.generation',
+    tools: ['page.build', 'explain.build', 'visual.build', 'fs.read', 'kb.search'],
+    kinds: ['render'],
+    platform: 'teaching',
+    builtin: true,
+  },
+  {
+    id: 'curriculum',
+    name: '教研员',
+    role: '教学场景专属：对照课标与学情拆教学目标、定重难点，只产出分析',
+    capability: 'reasoning.long',
+    tools: ['kb.search', 'fs.read', 'fs.list', 'sheet.read'],
+    kinds: ['reason'],
+    platform: 'teaching',
+    builtin: true,
+  },
+  {
+    id: 'secretary',
+    name: '文秘员',
+    role: '办公场景专属：纪要、通知、函件成稿与格式校对，只管成文',
+    capability: 'doc.office',
+    tools: ['doc.write', 'office.export', 'fs.read', 'fs.locate'],
+    kinds: ['draft'],
+    platform: 'office',
+    builtin: true,
+  },
+  {
+    id: 'tabulator',
+    name: '制表员',
+    role: '办公场景专属：把杂乱数据清洗成表格、做核对与汇总',
+    capability: 'doc.office',
+    tools: ['sheet.read', 'sheet.transform', 'sheet.verify', 'fs.read', 'fs.list'],
+    kinds: ['draft', 'verify'],
+    platform: 'office',
+    builtin: true,
+  },
+  {
+    id: 'scout',
+    name: '情报员',
+    role: '竞赛场景专属：采官方渠道、抽报名与赛程节点，每条带来源',
+    capability: 'fast.chat',
+    tools: ['comp.sources', 'comp.collect', 'web.fetch', 'kb.search', 'fs.read'],
+    kinds: ['search'],
+    platform: 'competition',
+    builtin: true,
+  },
+  {
+    id: 'coach',
+    name: '备赛教练',
+    role: '竞赛场景专属：按规程拆参赛策略与分工，产出推进时间轴',
+    capability: 'reasoning.long',
+    tools: ['kb.search', 'comp.timeline', 'fs.read', 'sheet.read'],
+    kinds: ['reason'],
+    platform: 'competition',
+    builtin: true,
+  },
+  {
+    id: 'tutor',
+    name: '伴学导师',
+    role: '助学场景专属：把概念拆成可视化讲解与分步演示，语气随学生',
+    capability: 'reasoning.long',
+    tools: ['kb.search', 'explain.build', 'page.build', 'fs.read'],
+    kinds: ['reason', 'render'],
+    platform: 'study',
+    builtin: true,
   },
 ];
 
@@ -71,15 +149,32 @@ export interface TeamAssignment {
   tools: string[];
 }
 
-/** 步骤类型 → 负责人：一步只归一个人，避免「谁都要碰一下」 */
-export function agentForKind(kind: StepKind): SubagentSpec {
-  return SUBAGENTS.find((agent) => agent.kinds.includes(kind)) ?? SUBAGENTS[0]!;
+/** 分派入参：自定义专家只有平台归属没有步骤类型——同平台的步骤都可派它 */
+export interface ExpertInput {
+  id: string;
+  name: string;
+  role: string;
+  capability: 'fast.chat' | 'reasoning.long' | 'doc.office' | 'code.generation';
+  tools: string[];
+  platform: string;
+}
+
+/** 步骤类型 → 负责人：优先派平台专属成员（自定义优先于内置），再退通用成员；一步只归一个人，避免「谁都要碰一下」 */
+export function agentForKind(kind: StepKind, platform?: string, extra?: ExpertInput[]): SubagentSpec {
+  const all: SubagentSpec[] = extra?.length
+    ? [...extra.map((e) => ({ ...e, kinds: [kind] as StepKind[] })), ...SUBAGENTS]
+    : SUBAGENTS;
+  if (platform) {
+    const hit = all.find((agent) => agent.platform === platform);
+    if (hit) return hit;
+  }
+  return all.find((agent) => !agent.platform && agent.kinds.includes(kind)) ?? SUBAGENTS[0]!;
 }
 
 /** 分派：把计划逐步派给成员；成员能用的工具只看职责，不因某一步的特殊需要开口子 */
-export function dispatchTeam(steps: RuntimePlanStep[]): TeamAssignment[] {
+export function dispatchTeam(steps: RuntimePlanStep[], platform?: string, extra?: ExpertInput[]): TeamAssignment[] {
   return steps.map((step) => {
-    const agent = agentForKind(step.kind);
+    const agent = agentForKind(step.kind, platform, extra);
     const tools = [...agent.tools];
     return {
       stepId: step.id,

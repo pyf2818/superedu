@@ -19,6 +19,7 @@ export interface RunState {
   sandbox: Sandbox;
   breaker: FailureBreaker;
   team: TeamAssignment[];
+  customExperts?: ToolContext['customExperts'];
   tokens: number;
   /** 计划已执行到第几步 */
   cursor: number;
@@ -47,6 +48,7 @@ export function newRunState(deps: LoopDeps, input: TaskInput, steps: RuntimePlan
       unlockedTools: new Set<string>(),
       revisionCounts: new Map<string, number>(),
     },
+    customExperts: deps.experts ?? [],
     breaker: new FailureBreaker(3),
     team: [],
     tokens: 0,

@@ -86,6 +86,16 @@ export function registerSettingsRoutes(
         : current.workbench,
       notifications: { ...current.notifications, ...(patch.notifications ?? {}) },
       privacy: { ...current.privacy, ...(patch.privacy ?? {}) },
+      profile: {
+        ...current.profile,
+        ...(patch.profile ?? {}),
+        enabled: patch.profile?.enabled === undefined ? current.profile.enabled : patch.profile.enabled !== false,
+        courses: String(patch.profile?.courses ?? current.profile.courses).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 500),
+        fields: String(patch.profile?.fields ?? current.profile.fields).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300),
+        interests: String(patch.profile?.interests ?? current.profile.interests).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300),
+        goals: String(patch.profile?.goals ?? current.profile.goals).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300),
+        bio: String(patch.profile?.bio ?? current.profile.bio).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 1000),
+      },
       // 外观与能力位路由：壁纸走白名单合并，路由按能力位逐个收敛
       appearance: mergeAppearance(current.appearance, patch.appearance),
       routing: mergeRouting(current.routing, patch.routing),
@@ -136,13 +146,9 @@ export function registerSettingsRoutes(
       return;
     }
 
-    const key = asString(body.apiKey).trim();
-    if (key.length < 8) {
-      sendJson(res, 400, { error: 'bad_key', message: '密钥长度不足 8 位，请检查是否复制完整' });
-      return;
-    }
-    if (/\s/.test(key)) {
-      sendJson(res, 400, { error: 'bad_key', message: '密钥中不应包含空格或换行' });
+    const key = asString(body.apiKey);
+    if (!key) {
+      sendJson(res, 400, { error: 'bad_key', message: '密钥不能为空' });
       return;
     }
     secrets[userId] = key;

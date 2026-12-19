@@ -8,6 +8,8 @@ export interface EventBus {
   emit(taskId: string, event: AgentEvent): Frame;
   subscribe(taskId: string, listener: Listener, sinceSeq?: number): () => void;
   log(taskId: string): Frame[];
+  /** 彻底忘掉一个任务：内存日志、序号、订阅者一起清（删除对话时调用，不留可读副本） */
+  drop(taskId: string): void;
 }
 
 /** 内存里每个任务最多留多少帧：超出丢最旧的。落盘副本（frames.jsonl）才是完整回放来源 */
@@ -40,6 +42,12 @@ export function createEventBus(): EventBus {
     },
     log(taskId) {
       return logs.get(taskId) ?? [];
+    },
+    drop(taskId) {
+      logs.delete(taskId);
+      seqs.delete(taskId);
+      // 订阅者不通知就丢弃：删除即终态，正在看的连接拿不到新帧，界面按「任务不存在」收
+      listeners.delete(taskId);
     },
   };
 }

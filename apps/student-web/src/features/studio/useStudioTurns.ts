@@ -8,7 +8,7 @@
  */
 import { onScopeDispose, ref, watch } from 'vue';
 import type { TranscriptInput } from '@superedu/ui';
-import { NEW_CHAT_EVENT, requestNewChat } from '@superedu/ui';
+import { NEW_CHAT_EVENT, requestNewChat, startConversation } from '@superedu/ui';
 import { createSession, sendSessionMessage, type Platform } from '@superedu/sdk';
 import { useAgentTask } from '../../app/useAgentTask.ts';
 
@@ -40,6 +40,12 @@ export function useStudioTurns() {
   async function ask(input: StudioAskInput, text: string): Promise<boolean> {
     const prompt = text.trim();
     if (!prompt) return false;
+    const { state } = task;
+    // 打开的历史记录里接着问：续原任务往下跑，已铺回的正文与记录都留在同一段对话上。
+    // 不能走下面的会话分支——attach 会整段重置，记录内容会被清空，追问也落不进原记录。
+    if (state.conversationId && state.taskId && !sessionId.value) {
+      return task.followUp(prompt, input.reasoningEffort);
+    }
     // 立刻切回运行中：上一轮的 completed 会让输入区误以为可以再发
     task.markRunning();
     try {
@@ -53,12 +59,16 @@ export function useStudioTurns() {
       }
       const result = await sendSessionMessage(sessionId.value, { prompt, reasoningEffort: input.reasoningEffort });
       if (attachedId.value !== result.taskId) {
-        task.attach(result.taskId, result.model);
+        // 新任务 = 这段对话的第一轮：先建服务端记录，再把对话 id 与任务一起挂上（attach 内部会先清空）
+        const conversationId = await startConversation(task.storageKey, input.platform).catch(() => '');
+        task.attach(result.taskId, result.model, conversationId);
         attachedId.value = result.taskId;
       } else {
         // 同一任务里追问：上一轮终态时事件流已被客户端关闭，这里按已收帧序号重新挂上，不重放旧事件
         task.reconnect();
       }
+      // 问句入档（带轮次标识）：答句由服务端按同一轮次补上，追问不会因共用任务号被去重吞掉
+      task.recordTurn('user', prompt);
       task.pushTurn(prompt);
       return true;
     } catch (err) {

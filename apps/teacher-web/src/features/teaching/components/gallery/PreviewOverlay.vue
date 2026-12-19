@@ -5,15 +5,16 @@
 <template>
   <Teleport to="body">
     <div class="ov" role="dialog" aria-modal="true" @click.self="emit('close')">
-      <header class="ov__bar">
-        <div class="ov__id">
-          <span class="ov__ext">{{ ext }}</span>
-          <div class="ov__names">
-            <p class="ov__title">{{ artifact.title }}</p>
-            <p class="ov__file">{{ artifact.fileName }}<span v-if="artifact.version > 1"> · v{{ artifact.version }}</span></p>
-          </div>
-        </div>
-        <div class="ov__acts">
+      <PreviewHead
+        :title="artifact.title"
+        :file-name="artifact.fileName"
+        :size="meta.size"
+        :updated-at="meta.updatedAt"
+        :tone="inline ? 'primary' : 'warning'"
+        closable
+        @close="emit('close')"
+      >
+        <template #actions>
           <div v-if="inline" class="ov__devices">
             <button
               v-for="device in DEVICES"
@@ -27,9 +28,8 @@
           </div>
           <a v-if="fileUrl" class="ov__link" :href="fileUrl" target="_blank" rel="noopener">新窗口打开</a>
           <a v-if="fileUrl" class="ov__link" :href="fileUrl" :download="artifact.fileName">下载</a>
-          <button type="button" class="ov__close" title="关闭（Esc）" @click="emit('close')">✕</button>
-        </div>
-      </header>
+        </template>
+      </PreviewHead>
 
       <div class="ov__stage">
         <iframe
@@ -51,7 +51,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { fetchPreviewMeta, PreviewHead, type PreviewMeta } from '@superedu/ui';
 import type { ArtifactRef } from '@superedu/sdk';
 import { artifactUrl } from '../../../../app/api-client.ts';
 
@@ -70,6 +71,10 @@ const fileUrl = computed(() => (props.artifact.fileName ? artifactUrl(props.arti
 /** 只对浏览器能自己渲染的格式内嵌：html / pdf / md / txt / csv / json / 图片 */
 const inline = computed(() => /^(HTML?|PDF|MD|TXT|CSV|JSON|PNG|JPG|JPEG|SVG|WEBP)$/i.test(ext.value));
 
+/** 真实体积与更新时间走响应头，拿不到就 0 不显示 */
+const meta = ref<PreviewMeta>({ size: 0, updatedAt: 0 });
+watch(fileUrl, async (url) => { meta.value = await fetchPreviewMeta(url); }, { immediate: true });
+
 function onKey(event: KeyboardEvent): void {
   if (event.key === 'Escape') emit('close');
 }
@@ -83,19 +88,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
   position: fixed; inset: 0; z-index: var(--z-modal); display: grid; grid-template-rows: auto minmax(0, 1fr);
   background: color-mix(in srgb, var(--color-mask) 78%, #000); backdrop-filter: blur(2px);
 }
-.ov__bar {
-  display: flex; align-items: center; gap: var(--space-4); padding: 10px var(--space-5);
-  background: var(--color-bg-elevated); border-bottom: 1px solid var(--color-border);
-}
-.ov__id { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.ov__ext {
-  flex: none; min-width: 40px; text-align: center; padding: 2px 6px; border-radius: var(--radius-xs);
-  background: var(--color-tint); color: var(--color-text-secondary); font-family: var(--font-family-mono); font-size: 10px;
-}
-.ov__names { min-width: 0; }
-.ov__title { margin: 0; font-size: var(--font-size-sm); color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov__file { margin: 1px 0 0; font-size: 11px; color: var(--color-text-tertiary); font-family: var(--font-family-mono); }
-.ov__acts { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .ov__devices { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--color-border); border-radius: var(--radius-full); }
 .ov__dev {
   border: none; background: transparent; color: var(--color-text-tertiary); font-size: 11px;
@@ -104,8 +96,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 .ov__dev--on { background: var(--color-primary-soft); color: var(--color-primary); }
 .ov__link { font-size: var(--font-size-xs); color: var(--color-text-secondary); text-decoration: none; padding: 4px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-full); }
 .ov__link:hover { border-color: var(--color-primary); color: var(--color-primary); }
-.ov__close { width: 28px; height: 28px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: transparent; color: var(--color-text-secondary); cursor: pointer; }
-.ov__close:hover { border-color: var(--color-primary); color: var(--color-primary); }
 
 .ov__stage { min-height: 0; display: grid; place-items: stretch; padding: var(--space-4); }
 .ov__frame {

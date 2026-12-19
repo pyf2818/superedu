@@ -48,16 +48,20 @@ function groupOf(doc: LibraryItem): GraphGroup {
   return 'article';
 }
 
-/** 优先用「已入检索」的资料；一份都没有时退回全部资料，图谱不至于空着 */
+/** 图谱要展示尽可能多文件：入检索的优先，其余文件按顺序补齐，不再只留一小撮 */
 export async function buildKnowledgeGraph(
   items: LibraryItem[],
   indexed: Set<string>,
-  max = 12,
+  max = 48,
 ): Promise<{ nodes: GraphNode[]; links: GraphLink[] }> {
   const marked = items.filter((item) => indexed.has(item.name));
-  const docs = (marked.length ? marked : items).slice(0, max);
+  const rest = items.filter((item) => !indexed.has(item.name));
+  const docs = [...marked, ...rest].slice(0, Math.max(max, marked.length));
   const nodes: GraphNode[] = [];
   const links: GraphLink[] = [];
+  const tagTotals = new Map<string, number>();
+  const docKeywords: Array<{ doc: LibraryItem; kws: Array<{ word: string; count: number }> }> = [];
+
   for (const doc of docs) {
     const docId = 'doc:' + doc.id;
     nodes.push({ id: docId, label: doc.name.replace(/\.[^.]+$/, ''), kind: 'doc', group: groupOf(doc), refId: doc.id, weight: 1 });
@@ -67,11 +71,31 @@ export async function buildKnowledgeGraph(
     } catch {
       text = doc.excerpt ?? '';
     }
-    for (const kw of keywordsOf(text, 5)) {
-      const tagId = 'tag:' + doc.id + ':' + kw.word;
-      nodes.push({ id: tagId, label: kw.word, kind: 'tag', group: 'tag', refId: doc.id, weight: Math.min(3, kw.count) });
+    const kws = keywordsOf(text, 8);
+    for (const kw of kws) {
+      tagTotals.set(kw.word, (tagTotals.get(kw.word) ?? 0) + kw.count);
+    }
+    docKeywords.push({ doc, kws });
+  }
+
+  // 全局关键词节点：多份文件提到同一个词才真正「共享」，图上才会连起来
+  const topWords = new Set(
+    [...tagTotals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 80).map(([word]) => word),
+  );
+  const addedTags = new Set<string>();
+  for (const { doc, kws } of docKeywords) {
+    const docId = 'doc:' + doc.id;
+    for (const kw of kws) {
+      if (!topWords.has(kw.word)) continue;
+      const tagId = 'tag:' + kw.word;
+      if (!addedTags.has(tagId)) {
+        addedTags.add(tagId);
+        const weight = Math.min(4, Math.max(1, Math.round(Math.sqrt(tagTotals.get(kw.word) ?? 1))));
+        nodes.push({ id: tagId, label: kw.word, kind: 'tag', group: 'tag', refId: doc.id, weight });
+      }
       links.push({ a: docId, b: tagId });
     }
   }
+
   return { nodes, links };
 }

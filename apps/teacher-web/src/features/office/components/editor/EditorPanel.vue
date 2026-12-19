@@ -1,6 +1,6 @@
 <!--
   办公右侧板：工作区文件 + 真编辑器。
-  顶栏是「改哪个文件、改没改、保存」；下面按文件类型换编辑器：表格单元格、Markdown、HTML 实时预览。
+  顶栏是「改哪个文件、改没改、保存」；正文按文件类型换编辑器：表格单元格、Word 页面、文本/网页预览。
 -->
 <template>
   <div class="ed">
@@ -98,9 +98,9 @@ const kindLabel = computed(() => KIND_LABEL[view.value?.kind ?? ''] ?? '文件')
 const hint = computed(() => {
   if (!view.value) return '支持 xlsx / csv / docx / md / html / txt';
   if (view.value.kind === 'doc') return 'Word 按标题、段落、表格重建，复杂版式会简化';
-  if (view.value.kind === 'html') return '右侧就是浏览器里的真实渲染';
+  if (view.value.kind === 'html') return '这里就是浏览器里的真实渲染';
   if (view.value.kind === 'sheet') return 'Tab 右移、Enter 下移，保存写回原文件';
-  return '保存后 Agent 读到的就是这份内容';
+  return '默认只看预览，要改内容点右上角「编辑」';
 });
 const previewUrl = computed(() => (view.value && view.value.kind === 'html' ? artifactUrl(view.value.name) + '?t=' + view.value.size : ''));
 
@@ -169,20 +169,13 @@ function choose(name: string): void {
 .ed__rowName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed__rowMeta { margin-left: auto; flex: none; font-family: var(--font-family-mono); font-size: 10px; color: var(--color-text-tertiary); }
 .ed__none { margin: 0; padding: 4px 14px 12px; font-size: 11px; color: var(--color-text-tertiary); }
-.ed__hint { font-size: 11px; color: var(--color-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed__hint { margin-left: auto; font-size: 11px; color: var(--color-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed__error { margin: 0; padding: 6px var(--space-4); background: var(--color-code-bg); color: var(--color-danger); font-size: 11px; }
 .ed__body { min-height: 0; overflow: hidden; display: flex; flex-direction: column; container-type: inline-size; }
 .ed__loading { margin: var(--space-4); font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
-.ed__empty { padding: var(--space-6) var(--space-5); overflow-y: auto; }
-.ed__emptyTitle { margin: 0 0 6px; font-size: var(--font-size-sm); color: var(--color-text-primary); }
-.ed__emptyHint { margin: 0 0 var(--space-4); font-size: var(--font-size-xs); line-height: 1.7; color: var(--color-text-tertiary); }
-.ed__recent { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
 
-/* 精简说明、把空间留给编辑器 */
-.ed__hint { display: none; }
-.ed__head { padding: 6px 10px; }
-.ed__meta { display: none; }
-.ed__bar { padding: 4px 10px; }
-.ed { padding: 0; }
-.ed__body { min-height: 0; flex: 1; }
+@media (max-width: 900px) {
+  .ed__meta { display: none; }
+  .ed__hint { display: none; }
+}
 </style>

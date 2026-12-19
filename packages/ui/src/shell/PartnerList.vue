@@ -6,7 +6,7 @@
   <div class="partners" :class="{ 'partners--compact': compact }">
     <p v-if="!compact" class="partners__title">{{ title }}</p>
     <div v-for="item in partners" :key="item.to" class="partner-row">
-      <!-- 点击工作伙伴：原地切到该 Agent 并开新会话，旧对话归档进工作空间历史 -->
+      <!-- 点击工作伙伴：切到该 Agent，接着它当前那段对话看（要开新会话走顶栏「新对话」） -->
       <button
         type="button"
         class="partner"
@@ -49,6 +49,7 @@ import { useRoute, useRouter } from 'vue-router';
 import AppIcon from '../primitives/AppIcon.vue';
 import WorkspacePicker from '../agent/WorkspacePicker.vue';
 import { fetchWorkspaceBinding } from '@superedu/sdk';
+import { requestNewChat } from '../agent/history.ts';
 import type { IconName } from '../icons/icon-paths.ts';
 import { SIDEBAR_COLLAPSED_KEY } from '../layout/nav-types.ts';
 
@@ -93,11 +94,13 @@ const router = useRouter();
 const route = useRoute();
 
 /**
- * 点工作伙伴：只是切到对应 Agent，不重置会话——各 Agent 的控制器常驻内存、事件流不断，
- * 运行中的任务在后台继续跑，切回来就能看到最新进度。开新会话走顶栏「新对话」。
+ * 点工作伙伴 = 新建该 Agent 的会话：先把那个对话区清成空白，再切过去。
+ * 上一段不会丢：只要发过消息，它就在服务端记录里，从下方「工作空间」列表点开即可接着看、接着追问；
+ * 后台还在跑的任务也仍在跑，记录里能看到它的产物。
  */
 function openPartner(item: PartnerItem): void {
   const [path = '', queryText = ''] = item.to.split('?');
+  if (path) requestNewChat(path);
   if (route.path === path && !queryText) return;
   const query: Record<string, string> = {};
   if (queryText) for (const [key, value] of new URLSearchParams(queryText)) query[key] = value;

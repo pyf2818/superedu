@@ -54,12 +54,18 @@ function bodyErrorMessage(err: unknown, signal?: AbortSignal): string {
   return '读取模型响应体失败：' + msg;
 }
 
+/** 发送侧把工具名里的点号编码成了下划线（openai-compat.encodeToolName），这里对称还原：只还第一个下划线，
+ *  因为工具命名是「namespace.name」两段式，namespace 本身不带下划线，后面的子名即使含下划线也不动。 */
+export function decodeToolName(name: string): string {
+  return name.replace('_', '.');
+}
+
 function parseCalls(calls: Map<number, CallAcc>): ModelChunk[] {
   const out: ModelChunk[] = [];
   for (const item of calls.values()) {
     let args: Record<string, unknown> = {};
     try { args = JSON.parse(item.args || '{}') as Record<string, unknown>; } catch { args = {}; }
-    out.push({ type: 'tool_call', call: { id: item.id, name: item.name, args } });
+    out.push({ type: 'tool_call', call: { id: item.id, name: decodeToolName(item.name), args } });
   }
   return out;
 }

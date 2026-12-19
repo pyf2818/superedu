@@ -13,9 +13,10 @@ import { secureOf } from '../http/tls.ts';
 import type { AuthService } from '../auth/service.ts';
 import type { AuditStore } from '../audit/store.ts';
 import type { UserRole } from '../../../../packages/sdk/src/index.ts';
+import { loadPrefs, savePrefs } from './settings-prefs.ts';
 import {
   ACCOUNT_RE, PASSWORD_MAX, PASSWORD_MIN, REGISTERABLE_ROLES,
-  createRegisterLimiter, orgForRole, registerEnabled, validateRegistration,
+  createRegisterLimiter, orgForRole, registerEnabled, validateRegistration, registrationProfile,
 } from '../auth/register.ts';
 
 /** 登录失败统一措辞：不区分「账号不存在」与「口令错误」 */
@@ -23,8 +24,9 @@ const BAD_CREDENTIALS = '账号或口令不正确';
 
 export interface AuthRouteOptions {
   env?: Record<string, string | undefined>;
-  /** 游客会话结束（登出）时回调：清试用沙箱 */
-  onGuestEnd?: (trialId: string) => void;
+  workspaceRoot?: string;
+  /** 游客登出时回调：清掉这个游客留在内存里的会话前文（游客前文不落盘，登出即清） */
+  onLogout?: (userId: string) => void;
 }
 
 function clientIp(headers: Record<string, unknown>, fallback: string): string {
@@ -113,6 +115,7 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
       password: asString(body.password),
       name: asString(body.name),
       role: asString(body.role, 'student'),
+      profile: body.profile,
     });
     if (!checked.ok) {
       sendJson(res, 400, { error: checked.error, message: checked.message });
@@ -134,6 +137,10 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
       return;
     }
     res.setHeader('Set-Cookie', sessionCookie(outcome.token, outcome.expiresAt, secureOf(req)));
+    const root = opts.workspaceRoot ?? process.env.SUPEREDU_WORKSPACE ?? process.cwd();
+    const role = checked.role === 'student' ? 'student' as const : 'teacher' as const;
+    const prefs = loadPrefs(root, role, outcome.identity.userId);
+    savePrefs(root, role, { ...prefs, profile: registrationProfile(body.profile) }, outcome.identity.userId);
     audit.record({
       actor: { id: outcome.identity.userId, role: outcome.identity.role, name: outcome.identity.name },
       action: 'auth.register', target: outcome.identity.account, outcome: 'ok',
@@ -186,8 +193,10 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
   }, { public: true });
 
   // 登出幂等：票据已过期或本来就没有，也返回 200，避免前端卡在「登出失败」状态
-  router.post('/api/v1/auth/logout', ({ req, res, token }) => {
+  router.post('/api/v1/auth/logout', ({ req, res, identity, token }) => {
     const result = auth.logout(token);
+    // 游客的会话前文只在内存里：登出就清掉，别让试用内容在进程里一直留着
+    if (identity?.guest) opts.onLogout?.(identity.userId);
     res.setHeader('Set-Cookie', clearSessionCookie(secureOf(req)));
     sendJson(res, 200, { ok: true, revoked: result.revoked, trialCleared: false });
   }, { public: true });
@@ -223,6 +232,7 @@ export function registerAuthRoutes(router: Router, auth: AuthService, audit: Aud
     }
     if (identity.guest) {
       const result = auth.logout(token);
+      opts.onLogout?.(identity.userId);
       res.setHeader('Set-Cookie', clearSessionCookie(secureOf(req)));
       sendJson(res, 200, { ok: true, revoked: result.revoked ? 1 : 0, keepCurrent: false });
       return;

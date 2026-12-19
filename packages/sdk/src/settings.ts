@@ -140,6 +140,20 @@ export function wallpaperCss(pref: WallpaperPref | undefined): string {
   return '';
 }
 
+export interface UserProfile {
+  courses: string;
+  fields: string;
+  interests: string;
+  goals: string;
+  bio: string;
+}
+
+export interface UserProfilePref extends UserProfile { enabled: boolean }
+
+export function defaultUserProfile(): UserProfilePref {
+  return { enabled: true, courses: '', fields: '', interests: '', goals: '', bio: '' };
+}
+
 export interface UserPrefs {
   role: 'teacher' | 'student';
   theme: ThemePref;
@@ -150,6 +164,8 @@ export interface UserPrefs {
   workbench: WorkbenchPref;
   notifications: NotificationPref;
   privacy: PrivacyPref;
+  /** 用户画像：独立开关控制是否注入 Agent */
+  profile: UserProfilePref;
   /** 外观：壁纸 */
   appearance: AppearancePref;
   /** 能力位路由：不同任务可指派不同模型 */
@@ -173,7 +189,7 @@ export interface ModelTestResult {
   latencyMs?: number;
 }
 
-export type SettingsPatch = Partial<Pick<UserPrefs, 'theme' | 'locale' | 'model' | 'image' | 'workbench' | 'notifications' | 'privacy' | 'appearance' | 'routing'>>;
+export type SettingsPatch = Partial<Pick<UserPrefs, 'theme' | 'locale' | 'model' | 'image' | 'workbench' | 'notifications' | 'privacy' | 'appearance' | 'routing' | 'profile'>>;
 
 /** 身份由会话决定：偏好与密钥都挂在登录账号上，接口不再接受前端声明的 role */
 export function fetchPrefs(): Promise<{ prefs: UserPrefs; status: ModelStatus }> {

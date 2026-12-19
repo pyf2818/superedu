@@ -7,6 +7,7 @@
  */
 import { computed, reactive } from 'vue';
 import { bindWorkspace, fetchWorkspaceBinding, unbindWorkspace } from '@superedu/sdk';
+import { refreshHistory } from './history.ts';
 
 export interface WorkspaceSpace {
   id: string;
@@ -102,6 +103,7 @@ export async function activateSpace(id: string): Promise<{ ok: boolean; message?
   try {
     await bindWorkspace(space.path);
     commit(workspaceSpaces.items, space.id);
+    void refreshHistory(); // 侧栏换成这个目录名下的对话记录
     return { ok: true };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
@@ -119,5 +121,6 @@ export async function forgetSpace(id: string): Promise<void> {
     const next = remaining[0];
     if (next) await bindWorkspace(next.path);
     else await unbindWorkspace();
+    void refreshHistory(); // 断开只是不再列这个目录：记录仍留在该目录下，重连还能看到
   } catch { /* 绑定失败时列表已更新，界面会提示当前目录读取异常 */ }
 }

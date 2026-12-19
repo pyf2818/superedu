@@ -126,6 +126,21 @@ export class SessionStore {
     this.persist();
   }
 
+  /** 按任务号清会话：对话记录删除时连带清掉服务端持有的前文，不留可追问的残留 */
+  dropTasks(taskIds: string[]): number {
+    const wanted = new Set(taskIds.filter(Boolean));
+    if (!wanted.size) return 0;
+    let dropped = 0;
+    for (const [id, record] of [...this.records]) {
+      if (wanted.has(record.taskId)) {
+        this.records.delete(id);
+        dropped += 1;
+      }
+    }
+    if (dropped) this.persist();
+    return dropped;
+  }
+
   /** 丢弃某个用户的全部会话：游客登出时调用，避免对话内容在内存里滞留 */
   dropUser(userId: string): number {
     let dropped = 0;

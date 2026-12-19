@@ -1,128 +1,181 @@
 /**
- * 空间内的对话历史：每个工作空间各存一套，存在本机。
+ * 对话记录的前端投影：真相在服务端（按「账号 + 生效工作区」存），这里只做响应式列表与跨窗口同步。
  *
- * 为什么不由服务端列出：任务/会话在服务端是按用户存的，没有「哪个目录」这一维；
- * 而用户要的是「回到这个文件夹，能看到当时在这里聊过什么」。路径是本机概念，
- * 历史跟着路径走最直观，也不会把别人的目录记录串进来。
+ * 为什么不再存 localStorage：记录属于工作空间，不属于某个浏览器。以前删侧栏一条只删了本地数组，
+ * 中间对话区读的是另一份快照、服务端还留着任务帧，于是「删完了中间还有」。
+ * 现在删除走服务端级联，删完广播一次，所有窗口（含正打开这段对话的那个）一起清。
  */
 import { computed, reactive } from 'vue';
-import { activeSpace } from './workspace-spaces.ts';
+import {
+  appendConversationTurn, clearConversations, createConversation, deleteConversation,
+  fetchConversation, listConversations,
+  type ConversationSummary, type ConversationTurn,
+} from '@superedu/sdk';
 
-export interface HistoryTurn { prompt: string; output: string }
+export type { ConversationTurn };
 
+/** 侧栏一条对话：由服务端条目映射而来，字段名沿用界面既有用法 */
 export interface HistoryEntry {
   id: string;
-  spaceId: string;
-  /** 来源页签（教学/办公/竞赛），用于回到对应页面继续 */
+  /** 来源页签（#/teaching 等），点开时跳回对应 Agent */
   agentId: string;
   agentLabel: string;
+  /** 服务端记的平台口径：重开一段对话时要按同一个平台再起任务 */
+  platform: string;
   title: string;
   at: number;
+  /** 最近一次任务号：与当前对话区比对，避免把正在看的这段重复载入 */
   taskId: string;
-  turns: HistoryTurn[];
+  turnCount: number;
+  preview: string;
 }
 
-const STORAGE_KEY = 'superedu:space-history';
-/** 每个空间最多留 30 条：再多侧栏也翻不动，还会挤掉 localStorage */
-const MAX_PER_SPACE = 30;
-const MAX_TURNS = 8;
-const MAX_TURN_CHARS = 1200;
-/** 用户删掉的对话按 taskId 记一笔，防止追问 / 快照重放把同一条「复活」 */
-const DELETED_KEY = 'superedu:space-history-deleted';
-const MAX_DELETED = 200;
+const AGENT_LABELS: Record<string, string> = { teaching: '教学 Agent', office: '办公 Agent', competition: '竞赛 Agent', study: '助学 Agent' };
 
-interface StoreShape { items: HistoryEntry[] }
+export function agentLabelOf(storageKey: string): string {
+  const head = storageKey.replace(/^[#/]+/, '').split(/[/?]/)[0] ?? '';
+  return AGENT_LABELS[head] ?? 'Agent';
+}
 
-function read(): HistoryEntry[] {
+function toEntry(item: ConversationSummary): HistoryEntry {
+  return {
+    id: item.id,
+    agentId: item.agent,
+    agentLabel: agentLabelOf(item.agent),
+    platform: item.platform,
+    title: item.title || '未命名对话',
+    at: item.updatedAt,
+    taskId: item.taskIds.at(-1) ?? '',
+    turnCount: item.turnCount,
+    preview: item.preview,
+  };
+}
+
+export const historyStore = reactive<{
+  items: HistoryEntry[]; workspace: string; loading: boolean; error: string;
+}>({ items: [], workspace: '', loading: false, error: '' });
+
+/** 当前工作空间的对话（服务端已按生效目录过滤） */
+export const currentSpaceHistory = computed<HistoryEntry[]>(() => historyStore.items);
+
+let refreshing: Promise<void> | null = null;
+
+/** 拉一次列表：同一时刻只发一个请求，切空间/删除后的连续调用不会互相踩 */
+export function refreshHistory(): Promise<void> {
+  if (refreshing) return refreshing;
+  historyStore.loading = true;
+  refreshing = listConversations()
+    .then((res) => {
+      historyStore.items = res.items.map(toEntry);
+      historyStore.workspace = res.workspace;
+      historyStore.error = '';
+    })
+    .catch((err: unknown) => { historyStore.error = err instanceof Error ? err.message : String(err); })
+    .finally(() => { historyStore.loading = false; refreshing = null; });
+  return refreshing;
+}
+
+/** 开一段新对话：拿到服务端 id 后，后续每轮都往它身上追加 */
+export async function startConversation(agentKey: string, platform: string): Promise<string> {
+  const created = await createConversation({ agent: agentKey, platform: platformOf(agentKey) || platform });
+  void refreshHistory();
+  return created.conversation.id;
+}
+
+function platformOf(agentKey: string): string {
+  const head = agentKey.replace(/^[#/]+/, '').split(/[/?]/)[0] ?? '';
+  return AGENT_LABELS[head] ? head : '';
+}
+
+/** 追加一轮（用户提问 / 助手收尾）：失败不抛，界面不该因为归档没写进去而卡住 */
+export async function appendTurn(
+  conversationId: string,
+  turn: { role: 'user' | 'assistant'; content: string; taskId?: string; roundId?: string },
+): Promise<void> {
+  if (!conversationId || !turn.content.trim()) return;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as Partial<StoreShape>;
-    return Array.isArray(parsed.items) ? parsed.items.filter((item) => item && item.spaceId) : [];
-  } catch {
-    return [];
+    await appendConversationTurn(conversationId, turn);
+    void refreshHistory();
+  } catch { /* 服务端不可达时本轮只留在当前界面 */ }
+}
+
+/** 这条对话还在不在：本地快照指向已删的对话时要丢掉，不能刷新后让它复活。
+ *  网络故障（status 0）按「还在」处理——不能因为后端没起就把用户的记录判死。 */
+export async function conversationExists(id: string): Promise<boolean> {
+  if (!id) return false;
+  try {
+    return (await fetchConversation(id)).conversation?.id === id;
+  } catch (err) {
+    const status = (err as { status?: number })?.status ?? 0;
+    return status !== 404;
   }
 }
 
-function write(items: HistoryEntry[]): void {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ items })); } catch { /* 满了就只留内存 */ }
-}
-
-function deletedTaskIds(): Set<string> {
+export async function openConversationTurns(id: string): Promise<ConversationTurn[]> {
   try {
-    const raw = localStorage.getItem(DELETED_KEY);
-    const list = raw ? JSON.parse(raw) as string[] : [];
-    return new Set(Array.isArray(list) ? list : []);
-  } catch { return new Set(); }
+    const res = await fetchConversation(id);
+    return res.conversation.turns ?? [];
+  } catch { return []; }
 }
 
-function markDeleted(taskId: string): void {
-  if (!taskId) return;
-  const ids = [...deletedTaskIds(), taskId].slice(-MAX_DELETED);
-  try { localStorage.setItem(DELETED_KEY, JSON.stringify(ids)); } catch { /* 记不住就算了，最坏是多留一条 */ }
-}
+/* -------------------------------------------------------- 跨窗口 / 跨标签同步 */
 
-export const historyStore = reactive<{ items: HistoryEntry[] }>({ items: read() });
-
-/** 当前空间的历史，最近的排前面 */
-export const currentSpaceHistory = computed<HistoryEntry[]>(() => {
-  const spaceId = activeSpace.value?.id ?? '';
-  if (!spaceId) return [];
-  return historyStore.items.filter((item) => item.spaceId === spaceId).sort((a, b) => b.at - a.at);
-});
-
-function clip(text: string): string {
-  const clean = text.trim();
-  return clean.length > MAX_TURN_CHARS ? clean.slice(0, MAX_TURN_CHARS) + '…' : clean;
-}
-
-export function titleOf(prompt: string): string {
-  const line = prompt.replace(/\s+/g, ' ').trim();
-  return line.length > 30 ? line.slice(0, 30) + '…' : line || '未命名对话';
-}
-
-/** 存一段对话：同一任务多次追问会覆盖同一条，不会刷出一堆碎片 */
-export function saveHistory(input: {
-  agentId: string;
-  agentLabel: string;
-  taskId: string;
-  turns: HistoryTurn[];
-}): HistoryEntry | null {
-  const space = activeSpace.value;
-  if (!space) return null;
-  // 用户删过这个任务：不再写回，否则追问 / 重放会让刚删的记录复活
-  if (input.taskId && deletedTaskIds().has(input.taskId)) return null;
-  const turns = input.turns
-    .filter((turn) => turn.prompt.trim() || turn.output.trim())
-    .slice(-MAX_TURNS)
-    .map((turn) => ({ prompt: clip(turn.prompt), output: clip(turn.output) }));
-  const first = turns[0];
-  if (!first) return null;
-
-  const others = historyStore.items.filter((item) => !(item.spaceId === space.id && input.taskId && item.taskId === input.taskId));
-  const entry: HistoryEntry = {
-    id: 'h-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
-    spaceId: space.id,
-    agentId: input.agentId,
-    agentLabel: input.agentLabel,
-    title: titleOf(first.prompt),
-    at: Date.now(),
-    taskId: input.taskId,
-    turns,
+const CHANNEL = 'superedu:conversations';
+type ChangeMessage = { type: 'changed'; removed: string[]; workspace?: string };
+const listeners = new Set<(msg: ChangeMessage) => void>();
+let bc: BroadcastChannel | undefined;
+if (typeof BroadcastChannel !== 'undefined') {
+  bc = new BroadcastChannel(CHANNEL);
+  bc.onmessage = (event: MessageEvent<ChangeMessage>) => {
+    if (event.data?.type !== 'changed') return;
+    for (const fn of listeners) fn(event.data);
   };
-  const sameSpace = [entry, ...others.filter((item) => item.spaceId === space.id)].slice(0, MAX_PER_SPACE);
-  const kept = others.filter((item) => item.spaceId !== space.id);
-  historyStore.items = [...sameSpace, ...kept];
-  write(historyStore.items);
-  return entry;
 }
 
-export function removeHistory(id: string): void {
-  const hit = historyStore.items.find((item) => item.id === id);
-  if (hit) markDeleted(hit.taskId);
-  historyStore.items = historyStore.items.filter((item) => item.id !== id);
-  write(historyStore.items);
+function broadcast(msg: ChangeMessage): void {
+  try { bc?.postMessage(msg); } catch { /* 没有通道就只通知本窗口 */ }
+  for (const fn of listeners) fn(msg);
 }
+
+/** 监听对话变更（含其它窗口发起的删除）：控制器据此把已删的那段从界面上摘掉 */
+export function onConversationsChanged(fn: (msg: ChangeMessage) => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+/** 删除一条：服务端级联清任务帧/断点/前文，回来后广播让所有窗口一起收 */
+export async function removeHistory(id: string): Promise<void> {
+  try {
+    await deleteConversation(id);
+    historyStore.items = historyStore.items.filter((item) => item.id !== id);
+    broadcast({ type: 'changed', removed: [id] });
+  } catch (err: unknown) {
+    historyStore.error = err instanceof Error ? err.message : String(err);
+    throw err;
+  }
+  void refreshHistory();
+}
+
+/** 清空当前工作空间的对话 */
+export async function clearHistory(): Promise<void> {
+  const removed = historyStore.items.map((item) => item.id);
+  try {
+    await clearConversations();
+    historyStore.items = [];
+    broadcast({ type: 'changed', removed });
+  } catch (err: unknown) {
+    historyStore.error = err instanceof Error ? err.message : String(err);
+    throw err;
+  }
+  void refreshHistory();
+}
+
+/** 工作目录换了：记录跟着目录走，正打开的那段属于旧目录，对话区要一起清掉 */
+export function notifyWorkspaceChanged(path: string): void {
+  broadcast({ type: 'changed', removed: [], workspace: path });
+}
+
+/* -------------------------------------------------------- 打开历史 / 新建对话 */
 
 /** 相对时间：侧栏一行装得下，不用精确到秒 */
 export function timeLabel(at: number): string {
@@ -133,18 +186,36 @@ export function timeLabel(at: number): string {
   return Math.round(diff / 1440) + ' 天前';
 }
 
-/** 打开历史：用事件通知当前对话页载入，避免侧栏与页面互相 import */
 export const HISTORY_OPEN_EVENT = 'superedu:open-history';
-
-/** 新建对话：顶栏统一一个入口，当前激活的对话页收到后自行清空 */
 export const NEW_CHAT_EVENT = 'superedu:new-chat';
 
-export function requestNewChat(): void {
+/** 已被点名要新会话、但那一格的控制器还没建起来的槽位 */
+const pendingNewChats = new Set<string>();
+
+/**
+ * 请求开新会话：不带 key 就是「当前激活页签」，带 key 就是指定那个 Agent 的对话区。
+ * 点侧栏工作伙伴走后者——各 Agent 的控制器常驻内存，不指名就会把别的页签一起清空。
+ */
+export function requestNewChat(key = ''): void {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new Event(NEW_CHAT_EVENT));
+  // 点名的先记下来：那一格的控制器还没建时（第一次进那个 Agent）也要生效
+  if (key) pendingNewChats.add(key);
+  window.dispatchEvent(new CustomEvent(NEW_CHAT_EVENT, { detail: { key } }));
 }
 
-/** 跨页打开时目标页是懒加载的：先挂起，等目标控制器创建时领走；一秒半没人领就作废 */
+/** 从 NEW_CHAT_EVENT 里取目标槽位（老事件没有 detail，按「当前激活」处理） */
+export function newChatTarget(event: Event): string {
+  const detail = (event as CustomEvent<{ key?: string }>).detail;
+  return typeof detail?.key === 'string' ? detail.key : '';
+}
+
+/** 控制器刚建好时问一句：这一格是不是刚被点名要新会话（点名先到、控制器后建） */
+export function consumeNewChat(key: string): boolean {
+  if (!pendingNewChats.has(key)) return false;
+  pendingNewChats.delete(key);
+  return true;
+}
+
 let pendingOpen: HistoryEntry | null = null;
 
 export function requestOpenHistory(entry: HistoryEntry): void {
@@ -153,7 +224,6 @@ export function requestOpenHistory(entry: HistoryEntry): void {
   window.setTimeout(() => { if (pendingOpen === entry) pendingOpen = null; }, 1500);
 }
 
-/** 新建控制器时领走挂起的历史条目：目标页加载慢于跨页跳转定时器也不会漏开 */
 export function takePendingHistory(agentKey: string): HistoryEntry | null {
   const head = (pendingOpen?.agentId || '').split('?')[0] ?? '';
   if (!pendingOpen || head !== agentKey) return null;
@@ -162,7 +232,7 @@ export function takePendingHistory(agentKey: string): HistoryEntry | null {
   return hit;
 }
 
-/** 只让当前激活页签的对话区响应（切页签时别的 controller 还活着，不该抢着载入） */
+/** 只让当前激活页签的对话区响应（切页签时别的控制器还活着，不该抢着载入） */
 export function bindHistoryBridge(opts: { isCurrent: () => boolean; onOpen: (entry: HistoryEntry) => void }): void {
   if (typeof window === 'undefined') return;
   window.addEventListener(HISTORY_OPEN_EVENT, (event) => {

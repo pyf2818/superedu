@@ -1,6 +1,7 @@
 /** 认证与会话：登录、注册、游客试用、当前身份、登出、在线会话清单。身份只有服务端说了算 */
 import { api } from './api.ts';
 import type { SessionUser, UserRole } from './types.ts';
+import type { UserProfile } from './settings.ts';
 
 export interface LoginInput {
   account: string;
@@ -20,6 +21,7 @@ export interface RegisterInput {
   password: string;
   name: string;
   role: RegisterableRole;
+  profile?: UserProfile;
 }
 
 export interface RegisterResult extends LoginResult {

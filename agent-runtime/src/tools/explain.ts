@@ -5,6 +5,7 @@ import type { Citation } from '../../../packages/sdk/src/index.ts';
 import type { ToolSpec } from './types.ts';
 import { str } from './types.ts';
 import { renderExplainer } from './explain-template.ts';
+import { evidenceOf } from '../core/evidence.ts';
 
 /** 取本任务最近生成的一篇 Markdown 产物作为讲解正文：动画必须长在真实内容上，而不是模板空壳 */
 function latestMarkdown(dir: string): string {
@@ -44,7 +45,7 @@ export const explainTools: ToolSpec[] = [
       const title = str(args, 'title', '可视化讲解');
       const topic = str(args, 'topic', title);
       const content = str(args, 'content') || latestMarkdown(ctx.workspace.artifacts) || topic;
-      const evidence: Citation[] = ctx.lastCitations ?? [];
+      const evidence: Citation[] = evidenceOf(ctx);
       const picked = pickQuestion(content);
       const html = renderExplainer({
         title,

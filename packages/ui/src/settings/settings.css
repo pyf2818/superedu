@@ -2,7 +2,7 @@
 .set {
   position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
   /* 设置页在工作台内以整页形式渲染，高度跟随工作区而不是整屏，避免出现双滚动条 */
-  height: 100%; min-height: 0; background: var(--color-bg); color: var(--color-text-primary);
+  height: 100dvh; min-height: 0; background: var(--color-bg); color: var(--color-text-primary);
 }
 
 /* 顶栏：这里不是工作台的一页，而是独立窗口的标题栏 */

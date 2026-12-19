@@ -7,13 +7,14 @@
     <PaneResizeHandle v-model:width="panelPx" class="pre__handle"
       storage-key="superedu:kb-file-preview-width" :min="360" :max="860" :initial="560"
       edge="left" label="调整文件预览宽度" />
-    <header class="pre__head">
-      <div class="pre__title">
-        <strong class="pre__name">{{ item.name }}</strong>
-        <span class="pre__meta">{{ item.dir === 'artifacts' ? 'Agent 产物' : '我上传的' }} · {{ sizeText(item.size) }}</span>
-      </div>
-      <button type="button" class="pre__x" title="关闭预览" @click="emit('close')">×</button>
-    </header>
+    <PreviewHead
+      :title="item.name"
+      :file-name="item.name"
+      :badge="item.dir === 'artifacts' ? 'Agent 产物' : '我上传的'"
+      :size="item.size"
+      closable
+      @close="emit('close')"
+    />
 
     <p v-if="note" class="pre__note" :class="{ 'pre__note--bad': status === 'unsupported' }">{{ note }}</p>
     <div v-if="loading" class="pre__state">正在读取文件内容…</div>
@@ -33,7 +34,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { MarkdownBody, PaneResizeHandle } from '@superedu/ui';
+import { MarkdownBody, PaneResizeHandle, PreviewHead } from '@superedu/ui';
 import { fetchLibraryText, libraryExportUrl, type ExtractInfo, type LibraryItem } from '../../app/api-library.ts';
 
 const props = defineProps<{ item: LibraryItem | null; busy?: boolean }>();
@@ -50,12 +51,6 @@ const loading = ref(false);
 const panelPx = ref(560);
 
 const isMarkdown = computed(() => /\.(md|markdown)$/i.test(props.item?.name ?? ''));
-
-function sizeText(bytes: number): string {
-  if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + 'MB';
-  if (bytes >= 1024) return Math.round(bytes / 1024) + 'KB';
-  return bytes + 'B';
-}
 
 async function load(item: LibraryItem): Promise<void> {
   text.value = '';
@@ -92,12 +87,6 @@ watch(() => props.item?.id, () => { if (props.item) void load(props.item); }, { 
   box-shadow: -18px 0 40px rgba(0, 0, 0, .18); min-height: 0;
 }
 .pre__handle { z-index: 3; }
-.pre__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.pre__title { display: grid; gap: 3px; min-width: 0; }
-.pre__name { font-size: var(--font-size-sm); word-break: break-all; }
-.pre__meta { font-size: 11px; color: var(--color-text-tertiary); }
-.pre__x { padding: 0 6px; font-size: 18px; line-height: 1; color: var(--color-text-tertiary); background: transparent; border: 0; cursor: pointer; }
-.pre__x:hover { color: var(--color-text-primary); }
 .pre__note { margin: 0; font-size: 11px; color: var(--color-text-secondary); }
 .pre__note--bad { color: var(--color-danger); }
 .pre__state { padding: 18px 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); text-align: center; }

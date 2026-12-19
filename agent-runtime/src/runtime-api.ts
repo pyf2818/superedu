@@ -5,6 +5,7 @@ import type { Frame } from './core/events.ts';
 import type { Capability as ModelCapability, ModelProvider, ProviderInfo } from './models/provider.ts';
 import type { ModelState } from './models/router.ts';
 import type { MemorySystem } from './memory/index.ts';
+import type { MemoryHub } from './memory/kernel.ts';
 import type { Capability } from './tools/catalog.ts';
 
 export interface RuntimeOptions {
@@ -59,6 +60,11 @@ export interface Runtime {
   get(taskId: string): TaskSnapshot | undefined;
   list(): TaskSnapshot[];
   cancel(taskId: string): boolean;
+  /**
+   * 彻底删除一个任务：内存快照、事件日志、断点文件、落盘帧全部抹掉，并置取消位停掉在跑的循环。
+   * 与 cancel 的差别：cancel 只是停，记录还在（可回放/可恢复）；forget 是「这段对话没存在过」。
+   */
+  forget(taskId: string): boolean;
   approve(taskId: string, approvalId: string, decision: ApprovalDecision): boolean;
   subscribe(taskId: string, listener: (frame: Frame) => void, sinceSeq?: number): () => void;
   log(taskId: string): Frame[];
@@ -71,5 +77,8 @@ export interface Runtime {
   modelState(): ModelState;
   /** 用户级记忆系统：短期 + 长期 + 经验，与 memory.* 工具共用同一份数据 */
   memory(userId: string): MemorySystem;
+  memoryHub: MemoryHub;
   workspaceRoot: string;
+  /** 内核状态目录（断点/事件落盘/记忆）：默认与 workspaceRoot 相同；绑定外部目录时两者会不同 */
+  stateRoot?: string;
 }

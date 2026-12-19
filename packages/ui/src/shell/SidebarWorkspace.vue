@@ -7,10 +7,16 @@
     <template v-if="!compact">
       <div class="wsc__head">
         <span class="wsc__title">工作空间</span>
-        <button type="button" class="wsc__add" title="连接本机的一个文件夹" @click="pickerOpen = true">
-          <AppIcon name="plus" :size="12" />
-          <span>连接</span>
-        </button>
+        <span class="wsc__acts">
+          <button v-if="history.length" type="button" class="wsc__add" title="清空这个空间下的全部对话记录（含服务端任务帧与断点）" @click="onClear">
+            <AppIcon name="trash" :size="12" />
+            <span>清空</span>
+          </button>
+          <button type="button" class="wsc__add" title="连接本机的一个文件夹" @click="pickerOpen = true">
+            <AppIcon name="plus" :size="12" />
+            <span>连接</span>
+          </button>
+        </span>
       </div>
 
       <p v-if="!spaces.length" class="wsc__empty">还没有连接文件夹：点「连接」选一个本机目录。</p>
@@ -22,7 +28,7 @@
               <span class="wsc__name">{{ space.name }}</span>
               <span v-if="space.id === activeId" class="wsc__badge">当前</span>
             </button>
-            <button type="button" class="wsc__del" title="断开这个空间（只删记录，不动磁盘文件）" @click="onForget(space.id)">
+            <button type="button" class="wsc__del" title="从列表移除这个空间（不动磁盘文件，对话记录仍留在该目录）" @click="onForget(space.id)">
               <AppIcon name="trash" :size="12" />
             </button>
           </div>
@@ -38,7 +44,7 @@
                 <AppIcon name="trash" :size="12" />
               </button>
             </li>
-            <li v-if="!history.length" class="wsc__nohist">这个空间还没有对话记录</li>
+            <li v-if="!history.length" class="wsc__nohist">{{ historyStore.loading ? '读取对话记录…' : '这个空间还没有对话记录' }}</li>
           </ul>
         </li>
       </ul>
@@ -59,7 +65,7 @@ import AppIcon from '../primitives/AppIcon.vue';
 import WorkspacePicker from '../agent/WorkspacePicker.vue';
 import { chatOptions, refreshWorkspace } from '../agent/chat-options.ts';
 import { activateSpace, activeSpace, forgetSpace, rememberSpace, syncSpacesFromBinding, workspaceSpaces } from '../agent/workspace-spaces.ts';
-import { historyStore, NEW_CHAT_EVENT, removeHistory, requestOpenHistory, timeLabel, type HistoryEntry } from '../agent/history.ts';
+import { clearHistory, historyStore, NEW_CHAT_EVENT, onConversationsChanged, refreshHistory, removeHistory, requestOpenHistory, timeLabel, type HistoryEntry } from '../agent/history.ts';
 import type { IconName } from '../icons/icon-paths.ts';
 import { SIDEBAR_COLLAPSED_KEY } from '../layout/nav-types.ts';
 
@@ -73,14 +79,11 @@ const clearActive = (): void => { activeHistId.value = ''; };
 const pickerOpen = ref(false);
 const notice = ref('');
 const spaces = computed(() => workspaceSpaces.items);
-/** 当前空间与归档口径同源（activeSpace）：历史写进哪个空间，侧栏就显示哪个空间的。
- *  以前按后端绑定路径匹配，绑定与本地列表不一致时（未绑定回落默认、或换了目录）
- *  记录明明存着、侧栏却显示「还没有对话记录」——用户看着就是「没保存」。 */
+/** 当前空间与归档口径同源：列表由服务端按「这个账号此刻生效的工作区」给出，
+ *  换空间＝换绑定，记录跟着目录走，不再依赖浏览器本机的 localStorage。 */
 const activeId = computed(() => activeSpace.value?.id ?? '');
 const activePath = computed(() => chatOptions.workspace || activeSpace.value?.path || '');
-const history = computed(() => (activeId.value
-  ? historyStore.items.filter((item) => item.spaceId === activeId.value).sort((a, b) => b.at - a.at)
-  : []));
+const history = computed(() => historyStore.items);
 
 async function onPick(id: string): Promise<void> {
   if (id === activeId.value) return;
@@ -91,17 +94,14 @@ async function onPick(id: string): Promise<void> {
     return;
   }
   await refreshWorkspace();
+  await refreshHistory();
 }
 
+/** 断开只把目录从列表里摘掉：记录属于那个目录，重新连接还能看到（真要删走单条删除或「清空」） */
 async function onForget(id: string): Promise<void> {
   await forgetSpace(id);
-  removeHistoryOfSpace(id);
   await refreshWorkspace();
-}
-
-/** 断开空间时连带清掉它的历史，避免下次同名目录接回来看到旧记录 */
-function removeHistoryOfSpace(id: string): void {
-  for (const entry of historyStore.items.filter((item) => item.spaceId === id)) removeHistory(entry.id);
+  await refreshHistory();
 }
 
 async function onPickerClose(): Promise<void> {
@@ -109,6 +109,7 @@ async function onPickerClose(): Promise<void> {
   await refreshWorkspace();
   // 选择器内部已完成绑定：把选中的目录记成空间，并设为当前
   if (chatOptions.workspace) rememberSpace(chatOptions.workspace);
+  await refreshHistory();
 }
 
 function onOpen(entry: HistoryEntry): void {
@@ -121,9 +122,26 @@ function onOpen(entry: HistoryEntry): void {
   window.setTimeout(() => requestOpenHistory(entry), away ? 320 : 0);
 }
 
-function onRemove(id: string): void {
+/** 删除一条：服务端级联清掉任务帧/断点/会话前文，再广播让打开着这段对话的窗口一起收 */
+async function onRemove(id: string): Promise<void> {
   if (activeHistId.value === id) activeHistId.value = '';
-  removeHistory(id);
+  notice.value = '';
+  try {
+    await removeHistory(id);
+  } catch (err) {
+    notice.value = '删除失败：' + (err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function onClear(): Promise<void> {
+  if (!window.confirm('清空这个工作空间下的全部对话记录？服务端的问答正文、任务回放与断点会一起删除，不可恢复。')) return;
+  activeHistId.value = '';
+  notice.value = '';
+  try {
+    await clearHistory();
+  } catch (err) {
+    notice.value = '清空失败：' + (err instanceof Error ? err.message : String(err));
+  }
 }
 
 /** 会话历史条目前置该条对话由哪个 agent 完成的图标：教学 book / 办公 clipboard / 竞赛 trophy / 助学 zap */
@@ -136,17 +154,24 @@ function agentIcon(agentId: string): IconName {
   return 'history';
 }
 
+let unwatchConversations: (() => void) | undefined;
 onMounted(() => {
-  void refreshWorkspace().then(syncSpacesFromBinding);
+  void refreshWorkspace().then(syncSpacesFromBinding).then(refreshHistory);
   window.addEventListener(NEW_CHAT_EVENT, clearActive);
+  // 其它窗口删了记录，这边列表也要跟着变（以前各存一份 localStorage，删完互相看不见）
+  unwatchConversations = onConversationsChanged(() => { void refreshHistory(); });
 });
-onBeforeUnmount(() => { window.removeEventListener(NEW_CHAT_EVENT, clearActive); });
+onBeforeUnmount(() => {
+  window.removeEventListener(NEW_CHAT_EVENT, clearActive);
+  unwatchConversations?.();
+});
 defineExpose({ reload: syncSpacesFromBinding });
 </script>
 
 <style scoped>
 .wsc { display: grid; gap: 4px; padding: 2px var(--space-2) 0; min-width: 0; max-width: 100%; }
 .wsc__head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-1); }
+.wsc__acts { display: inline-flex; align-items: center; gap: 2px; }
 .wsc__title { font-size: 11px; color: var(--color-text-tertiary); letter-spacing: .04em; }
 .wsc__add {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border: 0; border-radius: var(--radius-full);

@@ -54,29 +54,27 @@
         :sandbox="sandbox"
         :busy="active"
         :placeholder="PLACEHOLDER"
-        :options-label="selected ? '源表 · ' + selected : '未选源表'"
+        :options-label="sourcesLabel"
         @submit="onSubmit"
         @update:sandbox="sandbox = $event"
         :catalog="capabilities"
         :catalog-error="capabilityError"
       >
         <template #options>
-          <div class="picker">
-            <header class="picker__head">数据文件<span>{{ files.length }} 个</span></header>
-            <button
-              v-for="file in files"
-              :key="file.name"
-              type="button"
-              class="picker__row"
-              :class="{ 'picker__row--on': file.name === selected }"
-              @click="selected = file.name"
-            >
-              <AppIcon name="folder" :size="13" />
-              <span class="picker__name">{{ file.name }}</span>
-              <span class="picker__meta">{{ file.rows }} 行</span>
-            </button>
-            <p v-if="!files.length" class="picker__empty">工作区 uploads/ 下还没有表格：把 CSV 放进工作区或到「我的资料」上传。</p>
-          </div>
+          <OfficeSourcePicker
+            :tables="shownFiles"
+            :bases="shownBases"
+            :docs="shownDocs"
+            :groups="shownGroups"
+            v-model:table="table"
+            v-model:keyword="keyword"
+            :base-ids="baseIds"
+            :material-ids="materialIds"
+            :note="note"
+            @toggle-base="toggleBase"
+            @toggle-material="toggleMaterial"
+            @toggle-group="toggleGroup"
+          />
         </template>
       </AgentComposer>
     </template>
@@ -92,12 +90,12 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   AgentApprovalCard, AgentChat, AgentComposer, AgentErrorBar, AgentStage, AgentThread,
-  AppButton, AppIcon, AppTag, type TranscriptInput,
+  AppButton, AppTag, type TranscriptInput,
   useCapabilityCatalog, openBuilder, openMind,
 } from '@superedu/ui';
 import type { ArtifactRef } from '@superedu/sdk';
 import {
-  artifactUrl, fetchHealth, fetchInputFiles, fetchWorkspace, uploadInputFile, type InputFile,
+  artifactUrl, fetchHealth, uploadInputFile, fetchWorkspace,
   fetchCapabilities,
 } from '../../app/api-client.ts';
 
@@ -106,21 +104,27 @@ const { catalog: capabilities, error: capabilityError } = useCapabilityCatalog((
 import { useAgentTask } from '../../shared/useAgentTask.ts';
 import { useThreadActions } from '../../shared/thread-actions.ts';
 import EditorPanel from './components/editor/EditorPanel.vue';
+import OfficeSourcePicker from './components/OfficeSourcePicker.vue';
 import { useDocEditor } from './composables/useDocEditor.ts';
+import { useOfficeSources } from './composables/useOfficeSources.ts';
 import { PLACEHOLDER, SUGGESTIONS, TAGLINE } from './copy.ts';
 
 
 const route = useRoute();
 const router = useRouter();
 const task = useAgentTask();
+// 输入框要带的「数据与资料」：源表、知识库、关联资料
+const {
+  table, baseIds, materialIds, keyword, note,
+  shownFiles, shownBases, shownDocs, shownGroups,
+  refresh: refreshSources, toggleBase, toggleMaterial, toggleGroup, buildMaterials, summary,
+} = useOfficeSources();
 // 正文动作条：重试 / 存素材 / 分支（办公页本身就在创作台，不重复给「送进创作台」）
 const threadActions = useThreadActions({ push: (to) => router.push(to), studioPath: '',
   promptOf: () => lastPrompt.value || (task.turns.value.at(-1)?.prompt ?? ''),
-  retry: () => void task.start({ platform: 'office', prompt: lastPrompt.value, kbBaseIds: [], sandbox: sandbox.value, attachments: selected.value ? [selected.value] : [] }) });
+  retry: () => void runTask(lastPrompt.value || (task.turns.value.at(-1)?.prompt ?? ''), sandbox.value, true) });
 const editor = useDocEditor();
 const { refresh: refreshDocs, open: openDoc } = editor;
-const files = ref<InputFile[]>([]);
-const selected = ref('');
 const workspace = ref('');
 const modelLabel = ref('');
 const sandbox = ref<'read-only' | 'workspace-write'>('workspace-write');
@@ -132,6 +136,9 @@ const started = computed(() => Boolean(task.state.taskId));
 const active = computed(() => task.state.busy || task.state.status === 'running' || task.state.status === 'awaiting_approval'
   // 已提交、事件还没来：算作在跑，界面给出「正在思考」而不是静默
   || (Boolean(task.state.taskId) && task.state.status === 'created'));
+
+/** 输入框下方的胶囊：当前带着源表、知识库与几份资料 */
+const sourcesLabel = computed(() => summary());
 
 const statusLabel = computed(() => {
   const map: Record<string, string> = {
@@ -184,22 +191,29 @@ function fill(text: string): void {
   composer.value?.fill(text);
 }
 
+/**
+ * 提交任务：源表进 attachments、知识库进 kbBaseIds、关联资料正文随任务带进去。
+ * retry=true 时按「追问」续跑既有任务，不重开会话。
+ */
+async function runTask(prompt: string, mode: 'read-only' | 'workspace-write', retry = false): Promise<boolean> {
+  const materials = await buildMaterials();
+  const common = {
+    platform: 'office' as const,
+    prompt,
+    attachments: table.value ? [table.value] : [],
+    kbBaseIds: baseIds.value,
+    materials,
+    sandbox: mode,
+  };
+  if (retry && task.state.taskId) return task.followUp(prompt);
+  return task.start(common);
+}
+
 function onSubmit(payload: { prompt: string; sandbox: 'read-only' | 'workspace-write'; reasoningEffort?: 'low' | 'medium' | 'high' }): void {
   if (!payload.prompt.trim()) return;
   sandbox.value = payload.sandbox;
   lastPrompt.value = payload.prompt;
-  // 已有任务 = 追问：走服务端续跑，不清空既有对话；新会话才 start
-  const isFollowUp = Boolean(task.state.taskId);
-  void (isFollowUp
-    ? task.followUp(payload.prompt, payload.reasoningEffort)
-    : task.start({
-        platform: 'office',
-        prompt: payload.prompt,
-        attachments: selected.value ? [selected.value] : [],
-        kbBaseIds: [],
-        sandbox: payload.sandbox,
-      })
-  ).then((ok) => {
+  void runTask(payload.prompt, payload.sandbox).then((ok) => {
     // 提交成功后才收走草稿；失败保留原文，错误条露出原因
     if (ok) composer.value?.clear();
   });
@@ -220,20 +234,10 @@ function download(artifact: ArtifactRef): void {
   link.click();
 }
 
-async function refresh(): Promise<void> {
-  try {
-    const res = await fetchInputFiles();
-    files.value = res.items;
-    if (!selected.value && res.items[0]) selected.value = res.items[0].name;
-  } catch {
-    files.value = [];
-  }
-}
-
 async function upload(payload: { name: string; text: string }): Promise<void> {
   try {
     await uploadInputFile(payload.name, payload.text);
-    await refresh();
+    await refreshSources();
     await refreshDocs();
     // 存完立刻打开：用户刚粘的表，就在右边等着改
     await openDoc(payload.name);
@@ -252,7 +256,7 @@ watch(() => route.query.new, (flag) => {
 onMounted(async () => {
   const initial = typeof route.query.prompt === 'string' ? route.query.prompt : '';
   if (initial) composer.value?.fill(initial);
-  await refresh();
+  await refreshSources();
   await refreshDocs();
   /** 从资料库点「在编辑器打开」带 ?doc= 过来：直接摊开编辑器改这份文件 */
   const target = typeof route.query.doc === 'string' ? route.query.doc : '';
@@ -275,21 +279,4 @@ onMounted(async () => {
     modelLabel.value = '';
   }
 });
-
-void upload;
 </script>
-
-<style scoped>
-
-.picker { display: grid; gap: 2px; }
-.picker__head { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
-.picker__row {
-  display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid transparent; border-radius: var(--radius-sm);
-  background: transparent; color: var(--color-text-secondary); font-size: var(--font-size-xs); cursor: pointer; text-align: left;
-}
-.picker__row:hover { background: var(--color-surface-hover); }
-.picker__row--on { border-color: var(--color-accent); color: var(--color-text-primary); }
-.picker__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.picker__meta { margin-left: auto; color: var(--color-text-tertiary); flex: none; }
-.picker__empty { margin: 4px 0 0; font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
-</style>

@@ -19,7 +19,8 @@
       <SidebarWorkspace />
     </template>
     <ModelBanner settings-path="/settings?section=providers" />
-    <RouterView />
+    <!-- 按路径重挂载：未知记录路径（fallback）也要重跑 setup，对话区控制器才挂到正确槽位，点开记录才会切换 -->
+    <RouterView :key="route.path" />
     <QuickSearchModal :open="searchOpen" :entries="searchEntries" @close="searchOpen = false" />
     <AgentMindDrawer />
     <SkillBuilder v-if="builder" :agent-id="builder.agentId" :mode="builder.mode" @close="closeBuilder()" />

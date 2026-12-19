@@ -14,6 +14,7 @@ export const navGroups: NavGroupShape[] = [
       { key: 'space', label: '知识库', icon: 'folder', to: '/space/kb' },
       { key: 'tasks', label: '任务与空间', icon: 'tasks', to: '/tasks' },
       { key: 'plaza', label: '用户广场', icon: 'globe', to: '/plaza' },
+      { key: 'schedule', label: '定时任务', icon: 'clock', to: '/schedule' },
     ],
   },
 ];

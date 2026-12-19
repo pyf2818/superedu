@@ -5,7 +5,10 @@ import { createRouter, type Router } from './http/router.ts';
 import { seedState } from './kb/seed.ts';
 import { createKnowledgeService, type KnowledgeService } from './kb/service.ts';
 import { createKbStore } from './kb/store.ts';
+import { registerAgentMindRoutes } from './routes/agent-minds.ts';
+import { registerExpertRoutes } from './routes/experts.ts';
 import { registerArtifactRoutes } from './routes/artifacts.ts';
+
 import { registerDocRoutes } from './routes/docs.ts';
 import { registerAuthRoutes } from './routes/auth.ts';
 import { registerAuthDemoRoutes } from './routes/auth-demo.ts';
@@ -51,6 +54,8 @@ import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerTaskActionRoutes } from './routes/task-actions.ts';
 import { registerSessionRoutes } from './routes/sessions.ts';
 import { SessionStore } from './session/store.ts';
+import { registerConversationRoutes } from './routes/conversations.ts';
+import { ConversationStore } from './conversation/store.ts';
 import { registerWorkspaceRoutes } from './routes/workspace.ts';
 import { createWorkspaceService } from './workspace/service.ts';
 import type { WorkspaceService } from './workspace/service.ts';
@@ -59,6 +64,10 @@ import { oidcConfigFromEnv } from './auth/oidc.ts';
 import { createAuthStore } from './auth/store.ts';
 import { createTrialPool, type TrialPool } from './trial/pool.ts';
 import { providersFromEnv } from './model-providers.ts';
+import { createScheduleStore, createScheduleIndex, scheduleIndexFile, type ScheduleStore } from './schedule/store.ts';
+import { createScheduleRunner, type ScheduleRunner } from './schedule/runner.ts';
+import { registerScheduleRoutes } from './routes/schedule.ts';
+import { detectIntent } from './intent.ts';
 
 export interface AppOptions {
   workspaceRoot: string;
@@ -76,6 +85,8 @@ export interface App {
   trials: TrialPool;
   /** 工作空间绑定（用户在真实磁盘上选的目录） */
   workspaces: WorkspaceService;
+  /** 会话前文存储：测试核对「游客登出清前文」用（业务写入只走路由） */
+  sessions: SessionStore;
   workspaceRoot: string;
 }
 
@@ -153,10 +164,16 @@ export function createApp(opts: AppOptions): App {
   const curriculum = new CurriculumStore(join(opts.dataDir, 'curriculum.json'));
   // 会话：连续追问时由服务端持有前文（游客会话只驻内存，不落库）
   const sessions = new SessionStore(join(opts.dataDir, 'sessions.json'));
+  // 对话记录：按「账号 + 生效工作区」存服务端，侧栏与恢复都读这一份（不再依赖浏览器本地存储）
+  const conversations = new ConversationStore(join(opts.dataDir, 'conversations.json'));
   registerMetaRoutes(router, runtime, kb, rootFor);
+  registerAgentMindRoutes(router, runtime, opts.workspaceRoot);
+  registerExpertRoutes(router, runtime);
   registerCurriculumRoutes(router, curriculum, audit);
   registerAuthRoutes(router, auth, audit, {
-    env,
+    env, workspaceRoot: opts.workspaceRoot,
+    // 游客登出：清掉留在内存里的会话前文（前文不落盘；试用资料与对话记录仍留在游客工作区）
+    onLogout: (userId) => { sessions.dropUser(userId); },
   });
   // 演示账号清单（默认关闭）：前端包不带明文口令，需要展示时由这个接口下发
   registerAuthDemoRoutes(router, { env });
@@ -169,7 +186,53 @@ export function createApp(opts: AppOptions): App {
   registerStudyRoutes(router, { practice, kb, curriculum, audit, artifactRoot: rootFor, libraryRoot: libraryRootFor });
   registerTaskRoutes(router, runtimeFor, kb, audit);
   registerTaskActionRoutes(router, runtimeFor, audit);
+  // 定时任务：任务定义落在各用户工作区（同资料库取根），后台 15 秒一拍扫描触发；
+  // 触发时以任务所有者身份走与手动提交完全相同的链路（含审批门），不留任何绕过
+  const scheduleStore: ScheduleStore = createScheduleStore();
+  const scheduleIndex = createScheduleIndex(scheduleIndexFile(opts.dataDir));
+  const scheduleRunner: ScheduleRunner = createScheduleRunner({
+    index: scheduleIndex,
+    store: scheduleStore,
+    submitFor: (job, root) => {
+      const owner = { userId: job.ownerId, name: job.ownerName };
+      const rtm = runtimeFor(owner);
+      const model = rtm.modelState();
+      if (!model.ready) {
+        return { ok: false, error: '当前没有可用模型，定时任务未执行；请先在设置中配置模型' };
+      }
+      const kbBaseIds = kb.visibleBases(job.ownerRole, job.ownerId).map((b) => b.id);
+      const result = rtm.submit({
+        platform: job.platform,
+        intent: detectIntent(job.platform, job.prompt),
+        prompt: job.prompt,
+        kbBaseIds,
+        sandbox: 'workspace-write',
+        user: { id: job.ownerId, name: job.ownerName, role: job.ownerRole, orgName: job.ownerOrgName },
+        background: true,
+      });
+      const taskId = result.taskId;
+      const unsub = rtm.subscribe(taskId, (frame) => {
+        if (frame.event.type === 'task.completed') {
+          unsub();
+          scheduleStore.patchRun(root, job.id, taskId, {
+            status: 'completed',
+            summary: frame.event.summary || '任务已完成'
+          });
+        } else if (frame.event.type === 'task.failed') {
+          unsub();
+          scheduleStore.patchRun(root, job.id, taskId, {
+            status: 'failed',
+            error: '任务执行失败：' + frame.event.message
+          });
+        }
+      });
+      return { ok: true, taskId };
+    },
+  });
+  scheduleRunner.start();
+  registerScheduleRoutes(router, libraryRootFor, scheduleStore, scheduleIndex, scheduleRunner, audit);
   registerSessionRoutes(router, runtimeFor, kb, audit, sessions);
+  registerConversationRoutes(router, { conversations, sessions, audit, runtimeFor, rootFor });
   registerWorkspaceRoutes(router, workspaces, audit);
   registerArtifactRoutes(router, rootFor);
   // 右侧文件编辑器的读写入口：只碰 artifacts/ 与 uploads/ 里的已有文件
@@ -232,5 +295,5 @@ export function createApp(opts: AppOptions): App {
   });
   registerOrgRoutes(router, org, audit, { onMemberDisabled: (memberId) => { auth.revokeAll(memberId); } });
   seedInputFiles(opts.workspaceRoot);
-  return { router, runtime, kb, practice, auth, trials, workspaces, workspaceRoot: opts.workspaceRoot };
+  return { router, runtime, kb, practice, auth, trials, workspaces, sessions, workspaceRoot: opts.workspaceRoot };
 }

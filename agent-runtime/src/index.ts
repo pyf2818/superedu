@@ -12,6 +12,7 @@ import { buildCatalog, groupCatalog } from './tools/catalog.ts';
 import { toolViews } from './tools/view.ts';
 import { createToolRegistry } from './tools/registry.ts';
 import { explainTools } from './tools/explain.ts';
+import { searchWeb } from './tools/search.ts';
 import { createModelRouter, type ModelRouter, type ModelState } from './models/router.ts';
 import { providerFromEnv } from './models/openai-compat.ts';
 import { MODEL_REQUIRED_HINT } from './models/errors.ts';
@@ -45,7 +46,7 @@ export { runPiTask, type PiKernelDeps, type PiKernelOutcome } from './core/kerne
 export type { PiEvent, PiMessage, PiLoopConfig, PiTool, PiToolResult } from './core/pi-types.ts';
 export { whitelist as computerWhitelist, riskOf as computerRiskOf } from './tools/computer/guard.ts';
 export { buildPlan as buildComputerPlan, type DemoPlan, type PlanStep } from './tools/computer/plan.ts';
-export { bindKnowledgeSource, type KnowledgeSource } from './tools/kb.ts';
+export { bindKnowledgeSource, searchKnowledge, type KnowledgeSource } from './tools/kb.ts';
 export { probeBrowser, findBrowser } from './tools/browser/cdp.ts';
 export { decideSite, siteRules, redlines, BUILTIN_SITES } from './tools/browser/policy.ts';
 export { buildFillPlan, confirmPlan, planHashOf } from './tools/browser/plan.ts';
@@ -70,9 +71,18 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
     events.emit(taskId, { type: 'question.required', taskId, approvalId: batchId, questions: list });
     events.emit(taskId, { type: 'task.paused', taskId, reason: 'awaiting_answer' });
   });
-  // 协议工具的交互通道：AskUserQuestion 靠它把问题递到当前任务上
+  // 协议工具的交互通道：AskUserQuestion 靠它把问题递到当前任务上；WebSearch 靠它真的有检索通道
   const tools = createToolRegistry(explainTools, {
     ask: (list: IncomingQuestion[], taskId?: string) => (taskId ? questions.ask(taskId, list) : Promise.resolve({})),
+    search: async ({ query, allowed, blocked, limit }) => {
+      const term = [query, ...(allowed ?? []).map((d) => 'site:' + d)].join(' ');
+      const res = await searchWeb(term);
+      if (!res.ok) throw new Error(res.error);
+      return res.hits
+        .filter((hit) => !(blocked ?? []).some((d) => hit.host.endsWith(d)))
+        .slice(0, limit)
+        .map((hit) => ({ title: hit.title, url: hit.url }));
+    },
   });
   const stateRoot = opts.stateRoot ?? opts.workspaceRoot;
   const checkpoints = createCheckpointStore(stateRoot + '/.tasks');
@@ -177,12 +187,26 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
       cancelled.add(taskId);
       return true;
     },
+    forget(taskId) {
+      if (!taskId) return false;
+      const known = tasks.has(taskId) || Boolean(checkpoints.load(taskId));
+      // 先置取消位：循环在下一步就会停，否则删完它还在往刚清掉的事件流里写帧
+      cancelled.add(taskId);
+      tasks.delete(taskId);
+      runs.delete(taskId);
+      events.drop(taskId);
+      checkpoints.remove(taskId);
+      // 落盘帧/提交记录/审批记录/记忆告警一并抹掉，重启后不再被回放或审计捞回
+      store.purge([taskId]);
+      return known;
+    },
     log: (taskId) => events.log(taskId),
     tools: (platform) => toolViews(tools.specs(platform)),
     catalog: (platform) => buildCatalog(tools.specs(platform)),
     catalogGroups: (platform) => groupCatalog(buildCatalog(tools.specs(platform))),
     pickModel: (capability) => router.pick(capability),
     memory: (userId) => memoryHub.forUser(userId),
+    memoryHub,
     models: () => router.list(),
     modelState: (): ModelState => ({
       ready: router.ready(),

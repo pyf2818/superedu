@@ -3,6 +3,17 @@
  * 本机试点默认开放注册；用 SUPEREDU_AUTH_REGISTER=off 可一键关闭（部署前必做）。
  */
 import type { UserRole } from '../../../../packages/sdk/src/index.ts';
+import { defaultUserProfile, type UserProfile } from '../../../../packages/sdk/src/index.ts';
+
+export function cleanUserProfile(raw: unknown): UserProfile {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const text = (key: keyof UserProfile, max: number): string => String(input[key] ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+  return { courses: text('courses', 500), fields: text('fields', 300), interests: text('interests', 300), goals: text('goals', 300), bio: text('bio', 1000) };
+}
+
+export function registrationProfile(raw: unknown): { enabled: true } & UserProfile {
+  return { ...defaultUserProfile(), ...cleanUserProfile(raw), enabled: true };
+}
 
 /** 自助注册只允许这两个角色：管理与审计必须由组织目录侧开通，不能让注册页自己封官 */
 export const REGISTERABLE_ROLES: UserRole[] = ['teacher', 'student'];
@@ -17,6 +28,7 @@ export interface RegisterInput {
   password: string;
   name: string;
   role: string;
+  profile?: unknown;
 }
 
 export type RegisterValidation =

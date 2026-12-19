@@ -33,9 +33,17 @@ export function planRequest(input: TaskInput, maxSteps: number, opts?: { history
     '- 沙箱: ' + input.sandbox,
     '- 知识库范围: ' + (input.kbBaseIds.length ? input.kbBaseIds.join(', ') : '未选择'),
     '- 数据文件: ' + (input.attachments?.length ? input.attachments.join(', ') : '未选择'),
+    '- 关联资料: ' + (input.materials?.length ? input.materials.map((m) => m.name).join(', ') : '未选择'),
     '- 步骤上限: ' + maxSteps,
     '- 任务指令: ' + input.prompt,
   ];
+  // 关联资料正文节选：规划时要看得见手上有什么材料，否则会规划出用不上的步骤
+  if (input.materials?.length) {
+    user.push('- 关联资料节选（用户提供，按原文取用）：');
+    for (const material of input.materials) {
+      user.push('  《' + material.name + '》 ' + material.text.replace(/\s+/g, ' ').slice(0, 600));
+    }
+  }
   // 追问场景：把最近几轮对话带上，模型才知道这次要规划的是「接着上一轮」而不是「从头再来」
   const recent = (opts?.history ?? []).filter((m) => m.role === 'user' || m.role === 'assistant').slice(-4);
   if (recent.length) {
@@ -159,9 +167,21 @@ function seedsFromText(text: string): PlanSeed[] {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!/^[\d]+[.、)）]|^[-*•]/.test(line)) continue;
-    const title = line.replace(/^[\d]+[.、)）]\s*/, '').replace(/^[-*•]\s*/, '').slice(0, 60).trim();
-    if (!title) continue;
-    seeds.push({ title, acceptance: '按步骤标题完成，可逐项核对', kind: 'reason' });
+    // 模型常用 markdown 强调（**加粗**、# 标题、`代码`）写步骤；这些记号是排版不是内容，清掉再当标题
+    let title = line
+      .replace(/^[\d]+[.、)）]\s*/, '')
+      .replace(/^[-*•]\s*/, '')
+      .replace(/\*\*|\*|__|_|`|#|>/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    // 原行以冒号结尾的是「下面要列项的引子」，本身不是可执行步骤（**待教师确认**： → 引子）
+    if (/[：:]$/.test(title)) continue;
+    // 收尾标点与孤立符号（--、…、：）是语气不是标题
+    title = title.replace(/^[：:，,。.\-—…\s]+/, '').replace(/[。.，,、；;：:\s…]+$/, '');
+    if (!title || title.length < 4) continue;
+    // 以问号结尾的是「向用户确认的问句」，不是可执行的步骤
+    if (/[？?]$/.test(title)) continue;
+    seeds.push({ title: title.slice(0, 60), acceptance: '按步骤标题完成，可逐项核对', kind: 'reason' });
     if (seeds.length >= HARD_CAP) break;
   }
   return seeds;

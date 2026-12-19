@@ -23,6 +23,19 @@ export const AT_ITEMS: QuickInsertItem[] = [
   { trigger: '@工作区', label: '读取工作区文件', desc: '先扫描工作区目录再动手', insert: '请先列出并读取本机工作区里的相关文件，' },
 ];
 
+/** @ 候选：内置两个 + 这个 Agent 的技能与工作流库（服务端沉淀的也在 loadMind 后进来） */
+export function buildAtItems(agentId?: MindAgentId): QuickInsertItem[] {
+  const list = [...AT_ITEMS];
+  if (!agentId) return list;
+  const mind = ensureMind(agentId);
+  for (const skill of mind.skills) list.push({ trigger: '@skill:' + skill.name, label: '技能 ' + skill.name, desc: skill.desc || '技能库', insert: skill.prompt });
+  for (const wf of mind.workflows) {
+    const steps = wf.steps.map((step, i) => (i + 1) + '. ' + step).join('\n');
+    list.push({ trigger: '@wf:' + wf.name, label: '工作流 ' + wf.name, desc: wf.goal || '工作流库', insert: '按工作流「' + wf.name + '」一步步来：\n' + steps });
+  }
+  return list;
+}
+
 /** 斜杠全量列表：内置指令 → 技能库 → 工作流库 → 构建入口 */
 export function buildSlashItems(agentId?: MindAgentId): QuickInsertItem[] {
   const list: QuickInsertItem[] = [...SLASH_COMMANDS];
@@ -45,7 +58,7 @@ export function buildSlashItems(agentId?: MindAgentId): QuickInsertItem[] {
 
 /** 看当前输入：末尾是「/」或「/片段」就出斜杠列表，末尾是「@」就出上下文列表 */
 export function parseQuickDraft(draft: string, agentId?: MindAgentId): { mode: 'slash' | 'at' | null; items: QuickInsertItem[] } {
-  if (draft.endsWith('@')) return { mode: 'at', items: AT_ITEMS };
+  if (draft.endsWith('@')) return { mode: 'at', items: buildAtItems(agentId) };
   const m = draft.match(/(?:^|\s)\/(\S*)$/);
   if (!m) return { mode: null, items: [] };
   const list = buildSlashItems(agentId);

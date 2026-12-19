@@ -6,7 +6,7 @@
   <div class="ee">
     <p class="ee__title">这里改的是工作区里的真文件</p>
     <p class="ee__hint">
-      表格按单元格改、Word 按标题段落改、网页边改边看渲染；点保存写回原文件，Agent 下一次读到的就是新内容。
+      表格按单元格改、Word 按标题段落改、文本与网页默认给的是预览视图；点保存写回原文件，Agent 下一次读到的就是新内容。
     </p>
 
     <ul class="ee__recent">

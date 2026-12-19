@@ -57,7 +57,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AppButton from '../primitives/AppButton.vue';
 import AppIcon from '../primitives/AppIcon.vue';
 import AppIconButton from '../primitives/AppIconButton.vue';
@@ -65,6 +65,7 @@ import PaneResizeHandle from '../layout/PaneResizeHandle.vue';
 import { usePaneResize } from '../layout/usePaneResize.ts';
 import { SETTINGS_SECTIONS, type SettingsContext, type SettingsSectionKey } from './types.ts';
 import GeneralSection from './sections/GeneralSection.vue';
+import ProfileSection from './sections/ProfileSection.vue';
 import AppearanceSection from './sections/AppearanceSection.vue';
 import ProviderSection from './sections/ProviderSection.vue';
 import NotifySection from './sections/NotifySection.vue';
@@ -104,11 +105,12 @@ const emit = defineEmits<{
 }>();
 
 const VIEWS = {
-  general: GeneralSection, appearance: AppearanceSection, providers: ProviderSection,
+  general: GeneralSection, profile: ProfileSection, appearance: AppearanceSection, providers: ProviderSection,
   notify: NotifySection, privacy: PrivacySection, account: AccountSection, history: HistorySection, about: AboutSection,
 };
 
 const active = ref<SettingsSectionKey>(props.initial ?? 'general');
+watch(() => props.initial, (next) => { if (next) active.value = next; });
 const query = ref('');
 
 /** 搜索只过滤左侧分区，不隐藏内容：命中后还要点进去看完整说明 */

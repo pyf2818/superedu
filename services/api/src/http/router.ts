@@ -31,6 +31,8 @@ export interface Router {
   post(path: string, handler: Handler, policy?: RoutePolicy): void;
   /** 局部更新（如课时发布开关）。守卫按「非 GET/HEAD/OPTIONS 即写」判定，只读账号与游客一律被挡 */
   patch(path: string, handler: Handler, policy?: RoutePolicy): void;
+  /** 删除资源（对话记录等）。同属写操作，只读账号一律 403 */
+  del(path: string, handler: Handler, policy?: RoutePolicy): void;
   handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
   routes(): string[];
 }
@@ -66,6 +68,7 @@ export function createRouter(auth?: AuthService): Router {
     get: (path, handler, policy) => add('GET', path, handler, policy),
     post: (path, handler, policy) => add('POST', path, handler, policy),
     patch: (path, handler, policy) => add('PATCH', path, handler, policy),
+    del: (path, handler, policy) => add('DELETE', path, handler, policy),
     routes: () => table.map((r) => r.method + ' /' + r.parts.join('/')),
     async handle(req, res) {
       let url: URL;

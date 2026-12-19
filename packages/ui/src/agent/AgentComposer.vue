@@ -6,6 +6,7 @@
   <div ref="composerEl" class="composer">
     <div class="composer__box" :class="{ 'is-focus': focused, 'is-busy': busy }">
       <ComposerSlashMenu v-if="quickMode && quickItems.length" :mode="quickMode" :items="quickItems" :active="quickIndex" @pick="applyQuick" />
+      <ComposerQueueChips :items="queue" @drop="drop" @clear="clearQueue" />
       <textarea
         ref="inputEl"
         v-model="draft"
@@ -35,12 +36,18 @@
           <AppIcon name="zap" :size="13" />
           <span>{{ chatOptions.team ? '专家团协同' : '单智能体' }}</span>
         </button>
+        <button type="button" class="tool tool--chip" :class="{ 'is-on': chatOptions.webSearch }"
+          :title="chatOptions.webSearch ? '联网搜索已开启：回答可引用外部公开信息' : '开启联网搜索：允许本轮检索公开网页'"
+          @click="setWebSearch(!chatOptions.webSearch)">
+          <AppIcon name="globe" :size="13" />
+          <span>联网搜索</span>
+        </button>
         <span class="spacer" />
         <ModelPicker :model="model" @select="onModelSelect" />
         <button v-if="voice.supported" type="button" class="tool" :class="{ 'is-on': voice.listening.value }" title="语音输入" @click="voice.toggle()">
           <AppIcon name="mic" :size="15" />
         </button>
-        <button type="button" class="send" :disabled="!draft.trim() || busy" title="发送（Ctrl+Enter）" @click="send">
+        <button type="button" class="send" :disabled="!draft.trim()" :title="busy ? '运行中：回车先排队，本轮结束自动发送' : '发送（Ctrl+Enter）'" @click="send">
           <AppIcon name="send" :size="15" />
         </button>
       </div>
@@ -101,8 +108,10 @@ import ModelPicker from './ModelPicker.vue';
 import AgentCapabilityPanel from './AgentCapabilityPanel.vue';
 import AgentComposerWorkspace from './AgentComposerWorkspace.vue';
 import ComposerSlashMenu from './ComposerSlashMenu.vue';
+import ComposerQueueChips from './ComposerQueueChips.vue';
+import { useComposerQueue } from './useComposerQueue.ts';
 import WorkspacePicker from './WorkspacePicker.vue';
-import { baseName, chatOptions, refreshWorkspace } from './chat-options.ts';
+import { baseName, chatOptions, refreshWorkspace, setWebSearch } from './chat-options.ts';
 import { rememberSpace } from './workspace-spaces.ts';
 import { useVoiceInput } from './useVoiceInput.ts';
 import { parseQuickDraft, type QuickInsertItem } from './slash-items.ts';
@@ -216,6 +225,10 @@ watch(draft, (v) => emit('update:modelValue', v));
 watch(() => props.initialPrompt, (v) => { if (v && (!draft.value || draft.value === v)) draft.value = v; });
 
 const canWrite = computed(() => props.sandbox !== 'read-only');
+/** 运行中按发送＝排队，本轮结束自动按序发出；新对话清空队列 */
+const { queue, enqueue, drop, clearQueue } = useComposerQueue(
+  computed(() => props.busy), draft,
+  (prompt) => emit('submit', { prompt, sandbox: props.sandbox, reasoningEffort: props.reasoningEffort }));
 const quickIndex = ref(0);
 const quick = computed(() => parseQuickDraft(draft.value, props.agentId));
 const quickMode = computed(() => quick.value.mode);
@@ -272,7 +285,8 @@ function openOptions(): void {
 function toggleTeam(): void { chatOptions.team = !chatOptions.team; }
 function send(): void {
   const value = draft.value.trim();
-  if (!value || props.busy) return;
+  if (!value) return;
+  if (props.busy) { enqueue(); return; }
   // 不在这里清空草稿：提交可能失败（后端没起、模型不可用），清了就等于把用户写的东西弄丢。
   // 父组件在确认提交成功后调用 clear() 收走草稿。
   // 不再在输入区暴露推理强度：沿用上层传入的默认值，接口字段保留兼容

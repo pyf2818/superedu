@@ -16,5 +16,5 @@ export function rememberTurn(storageKey: string, turns: Array<{ prompt?: string 
   const prompt = (turns.at(-1)?.prompt ?? '').trim();
   if (!prompt) return;
   const text = (summary || output || '').replace(/\s+/g, ' ').trim();
-  addMemory(id, { title: prompt.slice(0, 40), summary: text.slice(0, 180) });
+  void addMemory(id, { title: prompt.slice(0, 40), summary: text.slice(0, 180) }).catch(() => { /* 记忆失败不打断已完成的对话 */ });
 }

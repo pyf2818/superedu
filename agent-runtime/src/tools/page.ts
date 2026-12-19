@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ToolSpec } from './types.ts';
 import { num, str } from './types.ts';
 import { renderCourseware } from './page-template.ts';
+import { evidenceOf } from '../core/evidence.ts';
 
 const MAX_FALLBACK_BYTES = 200 * 1024;
 
@@ -49,7 +50,7 @@ export const pageTools: ToolSpec[] = [
       }
       const pages = num(args, 'pages', 6);
       const theme = str(args, 'theme', 'auto');
-      let html = rawHtml || renderCourseware({ title, content, pages, theme, evidence: ctx.lastCitations ?? [] });
+      let html = rawHtml || renderCourseware({ title, content, pages, theme, evidence: evidenceOf(ctx) });
       if (!/window\.__supereduErrors/.test(html)) {
         const hookScript = '<script>window.__supereduErrors=[];window.addEventListener("error",e=>window.__supereduErrors.push(e.message));</script>';
         html = html.includes('</head>') ? html.replace('</head>', hookScript + '</head>') : hookScript + html;

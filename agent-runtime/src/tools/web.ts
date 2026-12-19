@@ -1,12 +1,7 @@
 /** 外部只读抓取：用于公文/竞赛信息引用官方页面；只读、限时、去除脚本与样式 */
 import type { ToolSpec } from './types.ts';
 import { num, str } from './types.ts';
-
-function plainText(html: string): string {
-  return html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s{2,}/g, ' ').trim();
-}
+import { cleanPageText, htmlToText } from './competition/crawl.ts';
 
 export const webTools: ToolSpec[] = [
   {
@@ -26,7 +21,7 @@ export const webTools: ToolSpec[] = [
       try {
         const res = await fetch(url, { signal: controller.signal, redirect: 'follow' });
         const html = await res.text();
-        const text = plainText(html).slice(0, maxChars);
+        const text = cleanPageText(htmlToText(html)).slice(0, maxChars);
         if (!res.ok) return { ok: false, digest: '抓取失败：HTTP ' + res.status + ' ' + url, error: 'fetch_failed' };
         const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').trim() || url;
         return {
